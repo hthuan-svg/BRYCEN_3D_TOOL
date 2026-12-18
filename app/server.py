@@ -877,6 +877,17 @@ def require_permission(handler, resource: str, action: str) -> bool:
     return False
 
 
+def is_admin_user(user_info) -> bool:
+    """Return whether an authenticated identity has global administrator access."""
+    return bool(
+        user_info
+        and (
+            user_info.get('is_superuser')
+            or str(user_info.get('role', '')).lower() == 'admin'
+        )
+    )
+
+
 def send_auth_required(handler):
     """Send 401 Unauthorized response"""
     handler.json({'error': 'Yêu cầu xác thực', 'code': 'AUTH_REQUIRED'}, 401)
@@ -929,7 +940,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             url = urllib.parse.urlsplit(self.path); q = urllib.parse.parse_qs(url.query); p = url.path
             
             # Authentication check for protected API endpoints
-            if p.startswith('/api/') and ('GET', p) not in PUBLIC_API_ROUTES:
+            if p.startswith('/api/') and (
+                p == '/api/browse' or ('GET', p) not in PUBLIC_API_ROUTES
+            ):
                 user_info = require_auth(self)
                 if not user_info:
                     return send_auth_required(self)
@@ -1079,12 +1092,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             static = {'/annotation-info.js':'annotation-info.js','/view-presets.js':'view-presets.js','/pause-screen.js':'pause-screen.js','/work-info-admin.js':'work-info-admin.js','/work-info.js':'work-info.js','/warning-groups.js':'../core/warning_groups.js','/spatial-presence.js':'../core/spatial_presence.js','/shortcuts.js':'shortcuts.js','/brycen-logo.png':'brycen-logo.png','/brycen.ico':'brycen.ico','/app-lifetime.js':'app-lifetime.js','/auth.js':'auth.js','/class-locks.js':'class-locks.js','/point-codec.js':'point-codec.js','/point-cache.js':'point-cache.js','/point-worker.js':'point-worker.js','/review-history.js':'review-history.js','/qa-spatial.js':'qa-spatial.js','/qa-policy.js':'qa-policy.js','/qa-ui.js':'qa-ui.js','/qa-engine.js':'qa-engine.js','/qa-bridge.js':'qa-bridge.js','/qa-worker.js':'qa-worker.js','/subview-layout.js':'subview-layout.js','/work-timer.js':'work-timer.js','/': 'index.html', '/style.css': 'style.css', '/app.js': 'app.js', '/editor.js':'editor.js', '/engine.js': 'engine.js', '/review-utils.js': 'review-utils.js', '/review-features.js': 'review-features.js', '/warning-worker.js':'warning-worker.js', '/i18n.js':'i18n.js'}
             if p in static: return self.serve(HERE / 'static' / static[p])
             if p == '/api/browse':
+                if not is_admin_user(user_info):
+                    return self.json({'error': 'Chỉ admin được duyệt thư mục'}, 403)
                 from folder_picker import list_subdirectories
                 path = q.get('path', [''])[0] if q else ''
                 directories = list_subdirectories(path)
                 return self.json({'directories': directories})
             return self.json({'error': 'Không tìm thấy'}, 404)
+        except PermissionError as e: self.json({'error': str(e)}, 403)
         except (KeyError, ValueError) as e: self.json({'error': str(e)}, 400)
+        except OSError: self.json({'error': 'Không thể đọc thư mục'}, 400)
         except (BrokenPipeError, ConnectionResetError): pass
     def do_POST(self):
         APP_LIFETIME.enter()
@@ -1105,7 +1122,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             
             # Authentication check for protected API endpoints (POST)
             api_path = urllib.parse.urlsplit(self.path).path
-            if api_path.startswith('/api/') and ('POST', api_path) not in PUBLIC_API_ROUTES:
+            if api_path.startswith('/api/') and (
+                api_path == '/api/browse'
+                or ('POST', api_path) not in PUBLIC_API_ROUTES
+            ):
                 user_info = require_auth(self)
                 if not user_info:
                     return send_auth_required(self)
@@ -1641,10 +1661,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     read_only=read_only,
                 ))
             if self.path == '/api/browse':
+                if not is_admin_user(user_info):
+                    return self.json({'error': 'Chỉ admin được duyệt thư mục'}, 403)
                 from folder_picker import list_subdirectories
                 directories = list_subdirectories(str(d.get('path', '')))
                 return self.json({'directories': directories})
             self.json({'error': 'Không tìm thấy'}, 404)
+        except PermissionError as e: self.json({'error': str(e)}, 403)
+        except OSError: self.json({'error': 'Không thể đọc thư mục'}, 400)
         except Exception as e: self.json({'error': str(e)}, 400)
         finally:
             APP_LIFETIME.leave()

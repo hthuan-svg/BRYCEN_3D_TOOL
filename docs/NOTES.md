@@ -547,3 +547,33 @@ Ghi lý do theo luật bất biến #9; chỉ cập nhật tài liệu (`docs/DA
 - Giữ `GET /api/instance` public vì `core/launcher_instance.py:13-24` dùng phản hồi instance để xác minh server hiện có trước khi tái sử dụng; endpoint không trả token hay dữ liệu người dùng.
 - Test black-box mới `tests/test_g0_4_public_routes.py:16-97` kiểm tra route public, route/method không được allowlist và các API cũ bị bảo vệ. Cập nhật test F30 để gửi token giả lập khi kiểm tra `/api/work-config` (`tests/test_f30_work_config_blackbox.py:79-111,129-134`).
 - UI Track A không đổi; Playwright xác nhận login overlay/form tải được khi chưa có token. Full `python test_ui_gate.py` dừng tại login seed HTTP 401 vì chưa có cấu hình xác thực kiểm thử; không ghi secret vào repo.
+
+---
+
+## [2026-12-18] G0.5/S1 — Giới hạn `/api/browse` theo admin và root cấu hình
+
+- Lý do: endpoint duyệt thư mục có thể làm lộ cấu trúc và tên thư mục của filesystem server; chỉ xác thực đăng nhập là chưa đủ. Path do client gửi cũng không được phép thoát khỏi root admin cấu hình, kể cả qua traversal hoặc symlink.
+- Thay đổi: GET/POST `/api/browse` luôn yêu cầu xác thực và chỉ chấp nhận `is_superuser` hoặc vai trò toàn cục `admin` (`app/server.py:880-888,943-948,1094-1100,1122-1130,1662-1667`). Không dùng endpoint này để mở hộp thoại GUI; request được xử lý bằng duyệt thư mục, không gọi `choose_folder()` (`app/server.py:1094-1100,1662-1667`).
+- Allowlist cấu hình qua `BRYCEN_BPO3D_BROWSE_ROOTS`, phân cách theo `os.pathsep`; root không tồn tại/không phải thư mục bị bỏ qua, không có root hợp lệ thì từ chối (`app/folder_picker.py:8,35-50`). Docker truyền biến này; `.env.example` ghi hướng dẫn để trống nhằm vô hiệu hóa duyệt filesystem (`docker-compose.yml:42`, `.env.example:19-21`).
+- Duyệt POSIX dùng directory descriptor và `openat`/`O_NOFOLLOW` cho từng thành phần, rồi `scandir` descriptor đã mở; thay đường dẫn root sau khi mở không làm đổi thư mục đang liệt kê (`app/folder_picker.py:94-151`). Test mô phỏng thay root bằng symlink sau khi mở descriptor (`tests/test_g0_5_browse.py:211-239`). Native Windows fail-closed vì API directory-relative/no-follow cần thiết không được hỗ trợ bởi cách triển khai này (`app/folder_picker.py:94-98`).
+- Path bị từ chối nếu quá dài, chứa control/ký tự không hợp lệ, có segment `..`, là Windows drive/UNC trên POSIX hoặc nằm ngoài root cấu hình (`app/folder_picker.py:100-127`). Symlink con trỏ ra ngoài root không được liệt kê do mở entry với `O_NOFOLLOW`; lỗi I/O khi liệt kê trả về lỗi API có kiểm soát (`app/folder_picker.py:129-151`, `app/server.py:1102-1105,1669-1672`).
+- Test: `tests/test_g0_5_browse.py:76-272` kiểm tra anonymous/non-admin, admin, GET/POST, root chưa cấu hình, traversal, đường dẫn ngoài root, symlink, thay root sau khi mở handle, lỗi liệt kê, Windows path trên POSIX, ký tự không hợp lệ và path dài. Windows-path test chỉ dùng GET; các test duyệt POSIX bị skip trên Windows (`tests/test_g0_5_browse.py:170-183`).
+- Kiểm chứng sau rà soát: trên Linux scratch copy, `pytest tests/ -q` — 112 passed, 1 skipped; focused `tests/test_g0_5_browse.py` — 24 passed, 1 skipped (native-Windows-only case). Không sửa repo đang có trên server. UI gate vẫn dừng ở login HTTP 401 do thiếu thông tin xác thực kiểm thử; không nới lỏng auth và không ghi secret.
+
+---
+
+## [2026-12-18] Quy trình Docker kiểm thử từ xa
+
+- Theo yêu cầu mới nhất của người dùng, các bước Docker build/deployment validation về sau kết nối bằng `root` qua SSH key tạm, trong scratch/cấu hình cô lập; không chạy Compose nguyên trạng nếu có nguy cơ đụng container, volume, cổng hoặc dữ liệu đang dùng. Key tạm phải được thu hồi sau kiểm thử.
+- Username/mật khẩu hiện hữu do người dùng quản lý; không ghi vào repo, tài liệu, lệnh lưu lịch sử hoặc log. Không tái sử dụng mật khẩu từng gửi trong chat; xác thực tự động dùng SSH key tạm do người dùng cấp quyền và thu hồi sau kiểm thử.
+
+### Kết quả full Compose scratch
+- Tái hiện trước fix: `GET /style.css` và `/app.js` qua Nginx trả 404, trong khi app trực tiếp trả 200. `try_files` fallback trong `location /` (`nginx.conf:181-185`) xử lý request ở Nginx local thay vì để app phục vụ asset root (app ánh xạ tại `app/server.py:1092`).
+- Fix Track B deployment: bỏ `try_files` khỏi default proxy location để Nginx chuyển các route/asset còn lại tới app; giữ nguyên các location API, uploads, websocket và không sửa Track A.
+- TDD: `tests/test_nginx_static_proxy.py` thất bại đỏ trước fix (2 asset HTTP 404), xanh sau fix (2 passed). Trên full Compose scratch: app/db healthy, `nginx -t` OK, health/API/root/stylesheet/script 200.
+- Playwright qua SSH tunnel: trang 200, title `BRYCEN BPO 3D-BB`, stylesheet/script đều 200, stylesheet được áp dụng, không có page errors. `networkidle` timeout do hoạt động mạng nền; kiểm tra sau `load` vẫn xác nhận UI/assets hoạt động.
+- Runtime image không có pytest. Stack đã stop; không xóa volume, image hay scratch copy. Cổng loopback test, SSH key và private key local đã được gỡ.
+- UI gate ban đầu không thể đăng nhập do `test_ui_gate.py` gán nguyên literal `os.getenv(...)` làm password. Sửa harness để đọc `BRYCEN_BPO3D_ADMIN_PASSWORD` từ env, cho phép URL/user scratch cấu hình qua env, và từ chối chạy nếu password thiếu; test `tests/test_ui_gate_config.py`.
+- Tạo Compose project/DB/volume riêng, admin password + DB/JWT secrets ngẫu nhiên tạm thời, scene PCD giả. `python test_ui_gate.py`: 13 passed, 0 failed (login sai 401, login admin, mode Review, scene load/open, reload, logout). Không dùng dữ liệu hay volume đang chạy.
+- Gate ghi nhận thêm HTTP 401 cho các POST `/api/app-lifetime` và logout khi page chưa có token/đã logout; không thuộc assertions làm gate fail. Một lượt chạy cũ đã in request body có refresh token scratch trong log test; đây không phải credential thật, được ký bằng JWT secret dùng riêng cho scratch đã gỡ. Đã thêm `sanitize_request_body` để che password/access/refresh token trước khi ghi log; unit test xác nhận không rò credential.
+- Compose project UI test đã `down` không kèm `-v`; container/network và env file tạm đã gỡ, named volumes/image giữ lại. SSH key tạm đã xóa khỏi `authorized_keys`, key local/tunnel đã dọn.

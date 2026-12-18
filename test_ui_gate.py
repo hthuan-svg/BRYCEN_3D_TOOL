@@ -5,10 +5,12 @@ import sys
 import time
 
 from playwright.sync_api import sync_playwright
+import os
+from ui_gate_config import load_gate_config, sanitize_request_body
 
-BASE = 'http://localhost:8770'
+
+BASE, ADMIN_USER, ADMIN_PASS = load_gate_config()
 SHOTS = 'ui_shots'
-ADMIN_USER, ADMIN_PASS = 'admin', 'os.getenv("BRYCEN_BPO3D_ADMIN_PASSWORD", "CHANGE_ME_ADMIN_PASSWORD")'
 
 results = []
 
@@ -75,7 +77,6 @@ def reload_page(page, timeout=30000):
 
 
 def main():
-    import os
     os.makedirs(SHOTS, exist_ok=True)
     console_errors, page_errors, http_errors = [], [], []
 
@@ -96,7 +97,7 @@ def main():
                 return
             entry = f'HTTP {r.status} {r.request.method} {r.url}'
             try:
-                entry += f' req={r.request.post_data}'
+                entry += f' req={sanitize_request_body(r.request.post_data)}'
             except Exception:
                 pass
             try:
@@ -136,7 +137,7 @@ def main():
             resp_json = resp.json()
         except Exception:
             pass
-        req_body = resp.request.post_data
+        req_body = sanitize_request_body(resp.request.post_data)
         check('wrong-password-shown', resp.status == 401, f"status={resp.status}, body={resp_json}, req={req_body}")
         still_open = page.locator('#brycen-auth-backdrop:not([hidden])').count() > 0
         check('wrong-password-overlay-still-open', still_open)
@@ -152,7 +153,7 @@ def main():
             resp_json = resp.json()
         except Exception:
             pass
-        req_body = resp.request.post_data
+        req_body = sanitize_request_body(resp.request.post_data)
         login_ok = resp.status == 200
         check('admin-login-closes-overlay', login_ok, f"status={resp.status}, body={resp_json}, req={req_body}")
         if login_ok:

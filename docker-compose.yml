@@ -39,6 +39,7 @@ services:
     environment:
       - BRYCEN_BPO3D_PORT=8770
       - BRYCEN_BPO3D_HOME=/app/workspace
+      - BRYCEN_BPO3D_BROWSE_ROOTS=${BRYCEN_BPO3D_BROWSE_ROOTS:-}
       - APP_ENV=${APP_ENV:-development}
       - SECRET_KEY=${SECRET_KEY}
       - JWT_SECRET=${JWT_SECRET}

@@ -1,8 +1,13 @@
 """Native folder selection; Windows does not need tkinter or extra packages."""
 import os
+import ntpath
 import threading
+from pathlib import Path, PureWindowsPath
 
 _LOCK = threading.Lock()
+_BROWSE_ROOTS_ENV = 'BRYCEN_BPO3D_BROWSE_ROOTS'
+_MAX_BROWSE_PATH_LENGTH = 4096
+_INVALID_PATH_CHARACTERS = set('<>"|?*')
 
 
 FOLDER_TITLES={
@@ -27,26 +32,133 @@ def choose_folder(language='vi'):
             window.destroy()
 
 
-def list_subdirectories(path=''):
-    """List subdirectories under given path, return list of dicts with 'name' and 'path' keys.
-    Default to '/data' on Linux (Docker), current directory on Windows."""
-    import os
-    if not path:
-        if os.name == 'nt':
-            path = os.getcwd()
-        else:
-            path = '/data'
-    if not os.path.isdir(path):
-        return []
-    directories = []
+def _allowed_roots():
+    configured = os.environ.get(_BROWSE_ROOTS_ENV, '')
+    roots = []
+    for item in configured.split(os.pathsep):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            root = Path(item).expanduser().resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        if root.is_dir():
+            roots.append(root)
+    if not roots:
+        raise PermissionError('Không có thư mục gốc được phép cấu hình')
+    return roots
+
+
+def _is_within(path, root):
     try:
-        for entry in sorted(os.listdir(path)):
-            full_path = os.path.join(path, entry)
-            if os.path.isdir(full_path):
-                directories.append({'name': entry, 'path': full_path})
-    except (PermissionError, OSError):
-        pass
-    return directories
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def _resolve_browse_path(path, roots):
+    if not isinstance(path, str):
+        raise ValueError('Đường dẫn không hợp lệ')
+    if len(path) > _MAX_BROWSE_PATH_LENGTH:
+        raise ValueError('Đường dẫn quá dài')
+    for index, char in enumerate(path):
+        if ord(char) < 32 or ord(char) == 127 or char in _INVALID_PATH_CHARACTERS:
+            raise ValueError('Đường dẫn chứa ký tự không hợp lệ')
+        if char == ':' and not (
+            os.name == 'nt' and index == 1 and path[0].isalpha()
+        ):
+            raise ValueError('Đường dẫn chứa ký tự không hợp lệ')
+    if any(part == '..' for part in path.replace('\\', '/').split('/')):
+        raise ValueError('Không cho phép đường dẫn chứa ..')
+    if os.name != 'nt' and (PureWindowsPath(path).is_absolute() or ntpath.splitdrive(path)[0]):
+        raise ValueError('Đường dẫn Windows không hợp lệ trên hệ thống này')
+
+    if not path:
+        return None
+    candidate = Path(path).expanduser()
+    if not candidate.is_absolute():
+        candidate = roots[0] / candidate
+    try:
+        candidate = candidate.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise ValueError('Không tìm thấy thư mục') from error
+    if not candidate.is_dir():
+        raise ValueError('Đường dẫn không phải thư mục')
+    if not any(_is_within(candidate, root) for root in roots):
+        raise ValueError('Đường dẫn nằm ngoài thư mục gốc được phép')
+    return candidate
+
+
+def list_subdirectories(path=''):
+    """List directories confined to BRYCEN_BPO3D_BROWSE_ROOTS."""
+    if os.name == 'nt':
+        raise PermissionError('Duyệt thư mục bị vô hiệu hóa trên Windows')
+    roots = _allowed_roots()
+    if not isinstance(path, str):
+        raise ValueError('Đường dẫn không hợp lệ')
+    if len(path) > _MAX_BROWSE_PATH_LENGTH:
+        raise ValueError('Đường dẫn quá dài')
+    for index, char in enumerate(path):
+        if ord(char) < 32 or ord(char) == 127 or char in _INVALID_PATH_CHARACTERS:
+            raise ValueError('Đường dẫn chứa ký tự không hợp lệ')
+        if char == ':':
+            raise ValueError('Đường dẫn chứa ký tự không hợp lệ')
+    if any(part == '..' for part in path.replace('\\', '/').split('/')):
+        raise ValueError('Không cho phép đường dẫn chứa ..')
+    if PureWindowsPath(path).is_absolute() or ntpath.splitdrive(path)[0]:
+        raise ValueError('Đường dẫn Windows không hợp lệ trên hệ thống này')
+
+    root = roots[0]
+    if path:
+        requested = Path(path)
+        if requested.is_absolute():
+            for configured_root in roots:
+                try:
+                    relative = requested.relative_to(configured_root)
+                    root = configured_root
+                    break
+                except ValueError:
+                    continue
+            else:
+                raise ValueError('Đường dẫn nằm ngoài thư mục gốc được phép')
+        else:
+            relative = requested
+    else:
+        relative = Path()
+
+    flags = os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0) | getattr(os, 'O_NOFOLLOW', 0)
+    current_fd = os.open(root, flags)
+    try:
+        for part in relative.parts:
+            if part in ('', '.'):
+                continue
+            next_fd = os.open(part, flags, dir_fd=current_fd)
+            os.close(current_fd)
+            current_fd = next_fd
+
+        directories = []
+        try:
+            with os.scandir(current_fd) as entries:
+                names = sorted(entry.name for entry in entries)
+        except OSError as error:
+            raise ValueError('Không thể đọc thư mục') from error
+
+        for name in names:
+            try:
+                child_fd = os.open(name, flags, dir_fd=current_fd)
+            except OSError:
+                continue
+            else:
+                os.close(child_fd)
+                child_path = root / relative / name
+                directories.append({'name': name, 'path': str(child_path)})
+        return directories
+    except OSError as error:
+        raise ValueError('Đường dẫn không hợp lệ hoặc không thể đọc') from error
+    finally:
+        os.close(current_fd)
 
 
 def _windows_folder(title='Chọn thư mục dữ liệu BRYCEN BPO 3D'):
