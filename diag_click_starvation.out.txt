@@ -1,0 +1,33 @@
+login submitted
+operator dialog step: | Page.wait_for_selector: Timeout 8000ms exceeded.
+Call log:
+  - waiting for locator("#operatorAccount
+mode picker open
+evaluate #1: 0.005s
+evaluate #2: 0.012s
+evaluate #3: 0.002s
+evaluate #4: 0.085s
+evaluate #5: 0.003s
+button state: | {'exists': True, 'disabled': True, 'rect': {'x': 725, 'y': 506.0625, 'w': 237, 'h': 96}, 'hit': 'DIV# in-button=false'}
+rAF deltas ms (5 frames): | [49.9, 50, 16.7, 16.6, 16.7]
+page.click FAILED full error:
+Page.click: Timeout 8000ms exceeded.
+Call log:
+  - waiting for locator("#startupReview")
+    - locator resolved to <button disabled type="button" id="startupReview" aria-disabled="true" aria-pressed="false" title="VN_A không được sử dụng chế độ Review.">…</button>
+  - attempting click action
+    2 × waiting for element to be visible, enabled and stable
+      - element is not enabled
+    - retrying click action
+    - waiting 20ms
+    2 × waiting for element to be visible, enabled and stable
+      - element is not enabled
+    - retrying click action
+      - waiting 100ms
+    14 × waiting for element to be visible, enabled and stable
+       - element is not enabled
+     - retrying click action
+       - waiting 500ms
+
+dialog still open after page.click attempt: | True
+after JS click, dialog open = | True

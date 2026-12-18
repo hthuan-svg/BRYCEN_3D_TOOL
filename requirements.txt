@@ -1,0 +1,24 @@
+﻿# BRYCEN BPO 3D - Python Dependencies for Docker Deployment
+# Core application uses only Python standard library
+# These dependencies are for authentication layer and database
+
+# Database
+psycopg2-binary==2.9.9
+
+# Authentication & Security
+bcrypt==4.1.2
+PyJWT==2.8.0
+python-jose[cryptography]==3.3.0
+
+# Redis (for session/cache if needed)
+redis==5.0.1
+
+# Environment configuration
+python-dotenv==1.0.0
+
+# Type hints (optional, for development)
+typing-extensions==4.12.2
+
+# FastAPI web framework
+fastapi==0.115.0
+uvicorn[standard]==0.32.0

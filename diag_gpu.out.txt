@@ -1,0 +1,22 @@
+=== variant: default-headless args=[] ===
+webgl probe: | {'webgl2': True, 'renderer': 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)'}
+operator step: | Page.wait_for_selector: Timeout 8000ms exceeded.
+Call log:
+  - waiting for locat
+mode picker open
+screenshot OK in 0.18s
+variant failed: | Page.click: Timeout 15000ms exceeded.
+Call log:
+  - waiting for locator("#startupReview")
+    - locator resolved to <button disabled type="button" id="startupReview" aria-disabled="true" aria-pressed=
+=== variant: headless-new-no-flags args=[] ===
+webgl probe: | {'webgl2': True, 'renderer': 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)'}
+operator step: | Page.wait_for_selector: Timeout 8000ms exceeded.
+Call log:
+  - waiting for locat
+mode picker open
+screenshot OK in 0.17s
+variant failed: | Page.click: Timeout 15000ms exceeded.
+Call log:
+  - waiting for locator("#startupReview")
+    - locator resolved to <button disabled type="button" id="startupReview" aria-disabled="true" aria-pressed=

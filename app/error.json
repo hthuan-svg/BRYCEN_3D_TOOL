@@ -1,0 +1,12 @@
+{
+  "default": "Wrong Attribute",
+  "types": [
+    "Wrong Attribute",
+    "Add",
+    "Delete",
+    "Repair",
+    "Class",
+    "Direction"
+  ]
+}
+

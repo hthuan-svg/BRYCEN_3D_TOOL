@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BRYCEN BPO 3D-BB - UI Preview</title>
+    <link rel="stylesheet" href="preview.css">
+    <style>
+        body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #13151a; color: #e5e9f1; font-size: 13px; overflow: hidden; }
+        .container { display: flex; flex-direction: column; height: 100vh; }
+        /* Header */
+        .header { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: #171a20; border-bottom: 1px solid #3b4250; }
+        .header .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid #2c313b; background: linear-gradient(#6573f2,#5260e0); color: #fff; border-radius: 6px; font-weight: 600; cursor: pointer; }
+        .header .btn:hover { background: linear-gradient(#7381ff,#5f6cee); }
+        .header .btn-secondary { background: transparent; color: #e5e9f1; }
+        .header .btn-secondary:hover { background: #2c313b; }
+        .header .language-btn { width: 24px; height: 24px; border-radius: 4px; background: #2a3068; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+        .header .language-btn:hover { background: #343a49; }
+        .header .spacer { flex: 1; }
+        .header .menu-btn { width: 24px; height: 24px; border-radius: 4px; background: #2a3068; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+        .header .menu-btn:hover { background: #343a49; }
+        /* Sidebar */
+        .sidebar { width: 240px; background: #1a1d24; border-right: 1px solid #2c313b; display: flex; flex-direction: column; padding: 12px; gap: 8px; }
+        .sidebar .logo { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 16px; }
+        .sidebar .logo svg { width: 32px; height: 32px; fill: #8493ff; }
+        .sidebar h3 { font-size: 12px; color: #8d97aa; margin: 0; }
+        .sidebar button { width: 100%; justify-content: flex-start; gap: 8px; padding: 8px 12px; font-size: 13px; }
+        .sidebar button.active { background: #2a3068; border-color: #5865e8; }
+        .sidebar button:hover { background: #343a49; }
+        /* Main */
+        .main { flex: 1; display: flex; background: #13151a; position: relative; }
+        .stage { flex: 1; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #1a1d24 0%, #13151a 100%); }
+        .stage.empty { color: #8d97aa; text-align: center; }
+        .stage.empty svg { width: 64px; height: 64px; margin: 0 auto 16px; opacity: 0.3; }
+        /* Right Panel */
+        .panel-right { width: 320px; background: #1a1d24; border-left: 1px solid #2c313b; display: flex; flex-direction: column; }
+        .panel-right .tab { height: 40px; display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid #2c313b; cursor: pointer; }
+        .panel-right .tab.active { background: #171a20; border-bottom-color: #8493ff; color: #8493ff; font-weight: 600; }
+        .panel-right .tab:hover { background: #21252e; }
+        .panel-right .tab-content { flex: 1; padding: 12px; overflow: auto; }
+        .panel-right .search { display: flex; gap: 8px; margin-bottom: 12px; }
+        .panel-right .search input { flex: 1; padding: 6px 10px; border: 1px solid #2c313b; background: #13151a; color: #e5e9f1; border-radius: 6px; font-size: 13px; }
+        .panel-right .search input:focus { outline: 2px solid #8493ff; }
+        .panel-right .filter-btn { padding: 6px 12px; border: 1px solid #2c313b; background: #171a20; color: #e5e9f1; border-radius: 6px; cursor: pointer; }
+        .panel-right .filter-btn:hover { background: #21252e; }
+        /* Footer */
+        .footer { height: 48px; background: #171a20; border-top: 1px solid #2c313b; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; }
+        .footer .controls { display: flex; gap: 8px; align-items: center; }
+        .footer .controls button { width: 28px; height: 28px; border-radius: 4px; background: #2a3068; border: none; color: #e5e9f1; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+        .footer .controls button:hover { background: #343a49; }
+        .footer .stats { display: flex; gap: 16px; font-size: 12px; color: #8d97aa; }
+        .footer .stats span { white-space: nowrap; }
+        /* Legend */
+        .legend { display: flex; gap: 16px; font-size: 11px; }
+        .legend-item { display: flex; align-items: center; gap: 4px; }
+        .legend-color { width: 12px; height: 12px; border-radius: 2px; }
+        .legend-color.marked { background: #e4b84c; }
+        .legend-color.changed { background: #f2495a; }
+        .legend-color.current { background: #c9ceff; }
+        .legend-color.none { background: transparent; border: 1px solid #69728a; }
+        /* Overlay */
+        .overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 52px; pointer-events: none; }
+        .overlay-hidden { display: none; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <button class="btn" title="Import data">
+                <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Import</span>
+            </button>
+            <button class="btn btn-secondary language-btn" title="Language">
+                <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg>
+            </button>
+            <div class="spacer"></div>
+            <button class="menu-btn" title="Menu">
+                <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+        </header>
+
+        <!-- Main Content -->
+        <div class="main">
+            <!-- Sidebar (Left) -->
+            <div class="sidebar">
+                <div class="logo">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></svg>
+                    <span>BRYCEN</span>
+                </div>
+                <h3>BRYCEN BPO 3D-BB</h3>
+                <button class="active" style="background: #2a3068;"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg> <span>Annotation</span></button>
+                <button class=""><svg viewBox="0 0 24 24"><path d="M21 4H9l-6 6v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><path d="M10 11V5l4 4"/></svg></svg> <span>Review Mode</span></button>
+                <hr style="border: none; border-top: 1px solid #2c313b; margin: 8px 0;">
+                <button title="Camera 0"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></svg> <span>Camera 0</span></button>
+                <button title="Camera 1"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></svg> <span>Camera 1</span></button>
+                <button title="Camera 2"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></svg> <span>Camera 2</span></button>
+                <button title="Fit to View"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/><path d="M6 12h12"/></svg> <span>Fit</span></button>
+                <button title="Point Size"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l2 2"/></svg> <span>Size: 3</span></button>
+                <button title="Color Mode"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></svg> <span>Color</span></button>
+                <button title="Interpolation"><svg viewBox="0 0 24 24"><path d="M3 12h18"/></svg> <span>Interp</span></button>
+                <button title="QA Run"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg> <span>QA</span></button>
+            </div>
+
+            <!-- Stage -->
+            <div class="stage">
+                <div class="empty">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2L2 7l10 5 10-5-10-5Z"/>
+                        <path d="M2 7l10 5 10-5"/>
+                        <path d="M10 12v10"/>
+                    </svg>
+                    <p>Chưa mở dữ liệu</p>
+                </div>
+            </div>
+
+            <!-- Right Panel -->
+            <div class="panel-right">
+                <div class="tab active">Objects</div>
+                <div class="tab">QA-Check</div>
+                <div class="tab">Error</div>
+                <div class="tab-content">
+                    <div class="search">
+                        <input type="text" placeholder="Tìm kiếm...">
+                        <button class="filter-btn">Lọc</button>
+                    </div>
+                    <div style="color: #8d97aa; font-size: 12px;">Nội dung panel sẽ hiển thị ở đây...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="footer">
+            <div class="controls">
+                <button title="Previous Frame" id="prev">◀</button>
+                <button title="Play/Pause" id="play">▶</button>
+                <button title="Next Frame" id="next">▶</button>
+            </div>
+            <div class="stats">
+                <span>Frame: 1 / 100</span>
+                <span>0.33s</span>
+            </div>
+            <div class="legend">
+                <span class="legend-item"><span class="legend-color marked"></span>MARKED</span>
+                <span class="legend-item"><span class="legend-color changed"></span>CHANGED</span>
+                <span class="legend-item"><span class="legend-color current"></span>CURRENT</span>
+                <span class="legend-item"><span class="legend-color none"></span>NONE</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Dialog (overlay) -->
+    <div class="overlay overlay-hidden">
+        <div style="position: absolute; top: 100px; left: 50%; transform: translateX(-50%); width: 400px; background: #1a1d24; border: 1px solid #2c313b; border-radius: 8px; padding: 16px;">
+            <h3 style="margin: 0 0 12px 0; color: #e5e9f1;">Settings</h3>
+            <p style="color: #8d97aa; font-size: 13px;">Dialog cài đặt sẽ hiển thị tại đây.</p>
+        </div>
+    </div>
+</body>
+</html>

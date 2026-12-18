@@ -1,0 +1,145 @@
+/* BRYCEN BPO 3D-BB UI Preview Styles */
+/* Based on static/style.css variables */
+
+:root {
+    --bg: #13151a;
+    --panel: #1a1d24;
+    --panel2: #21252e;
+    --raised: #272c37;
+    --line: #2c313b;
+    --line2: #3b4250;
+    --text: #e5e9f1;
+    --muted: #8d97aa;
+    --dim: #69728a;
+    --accent: #8493ff;
+    --accent-strong: #5865e8;
+    --accent-bg: #2a3068;
+    --current: #c9ceff;
+    --change: #f2495a;
+    --ok: #4cc68b;
+    --ok-bg: #1d3a2e;
+    --warn: #ff9f43;
+    --warn-bg: #3b2813;
+    --present: #e4b84c;
+    --timeline-frame-width: 12px;
+
+    --sans: "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+    --mono: Consolas,"SF Mono",Menlo,"Liberation Mono",monospace;
+}
+
+/* Base styles */
+*{box-sizing:border-box}
+body{
+    font:13px/1.45 var(--sans);
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    overflow:hidden;
+}
+
+/* Header */
+header{
+    height:52px;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:0 12px;
+    background:#171a20;
+    border-bottom:1px solid var(--line);
+    overflow-x:auto;
+}
+header>*{flex-shrink:0}
+
+/* Buttons */
+button{
+    cursor:pointer;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    white-space:nowrap;
+    transition:background .12s,border-color .12s;
+}
+button:hover{background:#343a49;border-color:#5b6478}
+button:disabled{opacity:.4;cursor:default;pointer-events:none}
+button.primary{
+    background:linear-gradient(#6573f2,#5260e0);
+    border-color:#8591ff;
+    color:#fff;
+    font-weight:600;
+}
+button.primary:hover{background:linear-gradient(#7381ff,#5f6cee)}
+button.danger{
+    background:#40222a;
+    border-color:#80384a;
+    color:#ffb4bd;
+}
+button.danger:hover{background:#582733}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+
+/* Sidebar styles */
+.sidebar{
+    width:240px;
+    background:var(--panel);
+    border-right:1px solid var(--line);
+    display:flex;
+    flex-direction:column;
+    padding:12px;
+    gap:8px;
+}
+
+/* Main workspace */
+.main{
+    flex:1;
+    display:flex;
+    background:var(--bg);
+    position:relative;
+}
+
+/* Stage / 3D canvas */
+.stage{
+    flex:1;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:linear-gradient(135deg, var(--panel) 0%, var(--bg) 100%);
+}
+
+/* Right panel (instances) */
+.panel-right{
+    width:320px;
+    background:var(--panel);
+    border-left:1px solid var(--line);
+    display:flex;
+    flex-direction:column;
+}
+
+/* Footer */
+.footer{
+    height:48px;
+    background:var(--panel);
+    border-top:1px solid var(--line);
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:0 12px;
+}
+
+/* SVG icons - using inline for preview */
+.ic{
+    width:16px;
+    height:16px;
+    flex-shrink:0;
+    fill:none;
+    stroke:currentColor;
+    stroke-width:1.7;
+    stroke-linecap:round;
+    stroke-linejoin:round;
+}
+
+/* Animation for preview */
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+.spinner .ic { animation: spin 1s linear infinite; }

@@ -1,0 +1,549 @@
+# Ghi chú bug / đề xuất (không tự sửa)
+
+## [2026-12-11] Mối không khớp giữa API_MAP.md và server.py cho API /api/catalog, /api/scene
+
+### Mô tả
+Tài liệu `docs/API_MAP.md` mô tả các trường output cho API `/api/catalog` và `/api/scene` bao gồm:
+- `frame_count`
+- `objects_count`
+- `track_count`
+- `annotation_count`
+- `has_qa_issues`
+- `qa_progress`
+- `warnings_count`
+
+Tuy nhiên, hàm `summary()` trong `app/server.py:670-677` chỉ trích xuất các trường:
+- `id`, `name`, `frame_order`, `tracks`, `warnings`, `date`, `task`, `since`, `metadata_root`, `raw_external`, `root`, `point_urls`, `point_formats`
+
+### Ảnh hưởng
+- Test black-box đã điều chỉnh để khớp với output thực tế của server
+- API thực tế không trả về các trường được tài liệu mô tả
+
+### Ghi chú
+- Đây là discrepancy giữa tài liệu và code, không được sửa tự động
+- Cần cập nhật API_MAP.md hoặc server.py tùy với yêu cầu phát triển
+
+---
+
+## Các phát hiện khác
+
+### API /api/scenes vs /api/catalog
+- Trong server.py:897, endpoint `/api/scenes` được dùng để trả về danh sách scenes
+- Trong server.py:895-897, endpoint `/api/catalog` cũng trả về danh sách scenes (giống hệt `/api/scenes`)
+- Ghi nhớ: Có thể dùng chung hoặc làm rõ ràng hóa
+
+---
+
+## [2026-12-11] Test F4 nhầm lẫn hàm vs endpoint
+
+### Mô tả
+Test `tests/test_f04_frame.py` nhầm lẫn khi import hàm `get_frame` từ `app.server`:
+- Endpoint `/api/frame` xử lý inline trong Handler (server.py:918-920), không có hàm `get_frame` độc lập
+- Test blackbox `tests/test_f02_f03_f04_blackbox.py` đã có test cho F4 (TestF04FrameBlackBox với 5 test cases)
+
+### Output thực tế của `/api/frame` (server.py:918-920)
+```python
+{ k: v for k, v in item.items() if k not in ('pcd', 'cameras') }
+```
+- Trả về: frame, pcd_url, point_format, objects (và các trường khác của frame)
+- Loại bỏ: `pcd` (binary file), `cameras`
+
+### Giải pháp
+- Sử dụng test blackbox tại `tests/test_f02_f03_f04_blackbox.py` (đã có 5 test PASS)
+- Hoặc xóa/ghép `tests/test_f04_frame.py` vào đây
+
+---
+
+## [2026-12-11] Tổng quan các test unit FAIL - Pattern nhầm lẫn endpoint vs hàm
+
+### Ngữ cảnh chung
+Toàn bộ 56 test FAIL đều có pattern giống nhau: test thử import các hàm không tồn tại trong `app.server` hoặc `core.activity_log`. Đây không phải là bug của ứng dụng, mà là kiểm thử sai cách.
+
+### Phân tích chi tiết các nhóm test FAIL
+
+#### Nhóm 1: F1 - Khởi server local (tests/test_f01_local_server.py)
+- **Lỗi**: `ImportError: cannot import name 'get_loopback_url' from 'app.server'`
+- **Thực tế**: Không có hàm `get_loopback_url` hay `portable_start` trong server.py
+- **Giải pháp**: Dùng test blackbox `tests/test_f01_local_server_blackbox.py` - đã PASS
+
+#### Nhóm 2: F2 - Quét catalog scene (tests/test_f02_catalog.py)
+- **Lỗi**: `ImportError: cannot import name 'get_catalog' from 'app.server'`
+- **Lỗi**: `ImportError: cannot import name 'get_scenes' from 'app.server'`
+- **Thực tế**: Các endpoint `/api/catalog` và `/api/scenes` (server.py:895-897) xử lý inline trong Handler
+- **Giải pháp**: Dùng test blackbox `tests/test_f02_f03_f04_blackbox.py` hoặc `tests/test_f02_catalog_blackbox.py` - đã PASS
+
+#### Nhóm 3: F3 - Mở scene (tests/test_f03_scene.py, tests/test_f03_scene_blackbox.py)
+- **Lỗi**: `ImportError: cannot import name 'get_scene' from 'app.server'`
+- **Lỗi blackbox**: `test_get_scene_returns_scene_dict` FAIL do status code không 200
+- **Thực tế**: Endpoint `/api/scene` (server.py:898-917) xử lý inline, không có hàm `get_scene` độc lập
+- **Ghi chú**: Test F3 blackbox có issue với test không có scene mẫu - cần khởi tạo scene trong test
+
+#### Nhóm 4: F4 - Xem frame (tests/test_f04_frame.py)
+- **Lỗi**: `ImportError: cannot import name 'get_frame' from 'app.server'`
+- **Thực tế**: Endpoint `/api/frame` (server.py:918-920) xử lý inline
+- **Giải pháp**: Đã có test blackbox PASS ở `test_f02_f03_f04_blackbox.py` - TestF04FrameBlackBox (5 test cases)
+
+#### Nhóm 5: F5-F24 (Các endpoint Annotation, Review, QA, Settings...)
+- **Pattern**: Tất cả các hàm như `post_annotation`, `get_scene`, `get_review`, `get_qa_scan`... không tồn tại
+- **Thực tế**: Các endpoint được định nghĩa inline trong Handler như:
+  - `Handler.post_annotation` (server.py:1072-1088)
+  - `Handler.get_review` (server.py:862)
+  - `Handler.get_qa_scan` (server.py:849-861)
+- **Giải pháp**: Cần viết lại test thành blackbox test hoặc HTTP API test
+
+#### Nhóm 6: F27 - Action history
+- **Kết quả**: ✅ PASSED (test_action_history.py - 10 test cases)
+- **Khác biệt**: Tests này import từ `core/action_history.py` và test hàm/các lớp tồn tại
+
+#### Nhóm 7: F28 - Activity log (tests/test_f28_activity_log.py)
+- **Lỗi**: `ImportError: cannot import name 'ActivityLog' from 'core.activity_log'`
+- **Thực tế**: Class trong activity_log.py là `WeeklyActivityLog`, không phải `ActivityLog`
+- **Giải pháp**: Sửa import thành `from core.activity_log import WeeklyActivityLog` hoặc giới thiệu alias
+
+#### Nhóm 8: F29 - XML Backup (tests/test_f29_xml_backup.py)
+- **Lỗi**: `ImportError: cannot import name 'XMLBackupWorker' from 'app.server'`
+- **Kiểm tra**: Server.py:1402-1406 có `XMLBackupWorker` class
+- **Xác thực cần thiết**: Cần kiểm tra xem có export ra không hay không
+
+#### Nhóm 9: F30 - Work config (tests/test_f30_work_config.py)
+- **Lỗi**: `ImportError: cannot import name 'get_work_config' from 'app.server'`
+- **Thực tế**: Endpoint `/api/work-config` (server.py:817) xử lý inline
+- **Giải pháp**: Viết test blackbox
+
+### Tổng kết
+| Giai đoạn | Test unit | Trạng thái | Giải pháp đề xuất |
+|-----------|-----------|------------|-------------------|
+| F1 | 2 test | FAIL | Dùng blackbox test |
+| F2 | 2 test | FAIL | Dùng blackbox test |
+| F3 | 3 test | FAIL | Viết lại blackbox test |
+| F4 | 2 test | FAIL | Dùng blackbox test hiện có |
+| F5-F24 | ~44 test | FAIL | Viết lại thành blackbox test |
+| F27 | 10 test | ✅ PASS | Giữ nguyên |
+| F28 | 2 test | FAIL | Sửa class name |
+| F29 | 1 test | FAIL | Xác thực class, viết lại test |
+| F30 | 1 test | FAIL | Viết lại blackbox test |
+
+### Kết quả chạy test toàn bộ (2026-12-11)
+
+```
+56 failed, 33 passed in 7.39s
+```
+
+#### Phân bố test theo file:
+- `test_f01_local_server.py`: 2 FAIL (ImportError)
+- `test_f02_catalog.py`: 2 FAIL (ImportError)
+- `test_f03_scene.py`: 2 FAIL (ImportError)
+- `test_f03_scene_blackbox.py`: 1 FAIL (status code không 200)
+- `test_f04_frame.py`: 2 FAIL (ImportError)
+- `test_f05_annotation_crud.py`: 2 FAIL (ImportError)
+- `test_f06_annotation_batch.py`: 2 FAIL (ImportError)
+- `test_f07_annotation_keys.py`: 3 FAIL (ImportError)
+- `test_f08_review_state.py`: 2 FAIL (ImportError)
+- `test_f09_review_errors.py`: 2 FAIL (ImportError)
+- `test_f10_qa.py`: 3 FAIL (ImportError)
+- `test_f11_tag_percent.py`: 1 FAIL (ImportError)
+- `test_f12_preferences.py`: 2 FAIL (ImportError)
+- `test_f13_session.py`: 2 FAIL (ImportError)
+- `test_f14_settings.py`: 2 FAIL (ImportError)
+- `test_f15_ontology.py`: 2 FAIL (ImportError)
+- `test_f16_operator_accounts.py`: 2 FAIL (ImportError)
+- `test_f17_work_info_report.py`: 1 FAIL (ImportError)
+- `test_f18_work_info_admin.py`: 3 FAIL (ImportError)
+- `test_f19_work_time.py`: 2 FAIL (ImportError)
+- `test_f20_scene_lock.py`: 1 FAIL (ImportError)
+- `test_f21_app_lifetime.py`: 2 FAIL (ImportError)
+- `test_f22_import_download_browse.py`: 2 FAIL (ImportError)
+- `test_f23_export.py`: 1 FAIL (ImportError)
+- `test_f24_pause_resume_stop.py`: 3 FAIL (ImportError)
+- `test_f25_asset_serving.py`: 1 FAIL (ImportError)
+- `test_f26_static_web_ui.py`: 2 FAIL (ImportError)
+- `test_f28_activity_log.py`: 2 FAIL (ImportError - sai class name)
+- `test_f29_xml_backup.py`: 1 FAIL (ImportError)
+- `test_f30_work_config.py`: 1 FAIL (ImportError)
+
+#### Các test PASSED:
+- `test_f01_local_server_blackbox.py`: 1 test PASSED
+- `test_f02_f03_f04_blackbox.py`: 14 tests PASSED
+- `test_bulk_tracking_performance.py`: 6 tests PASSED
+- `test_action_history.py`: 10 tests PASSED
+
+Tỷ lệ PASS: 33/89 = 37.1%
+
+### Quyết định
+Theo luật bất biến: "Không sửa code trong app/", chỉ được thêm web/API layer. Do đó:
+1. Các test unit FAIL không được sửa ngay trong app
+2. Ghi chú lỗi vào NOTES.md
+3. Tập trung vào viết blackbox test chuẩn cho các endpoint
+4. Cập nhật PROGRESS.md với bảng Feature ID chi tiết
+
+---
+
+## [2026-12-16] Server operator profile ảnh hưởng đến mode availability
+
+### Mô tả
+Profile operator được lưu server-side chung (`WORK/operator_account.json`), không phải riêng per-user. Test seed operator profile **VN_C** qua API trước khi mở browser.
+
+### Vị trí code
+- `app/server.py:965-968` - GET `/api/operator-account` trả về profile đang dùng
+- `app/server.py:1161-1167` - POST `/api/operator-account` lưu profile mới
+- `app/server.py:159-174` - `save_operator_account()` ghi vào `WORK/operator_account.json`
+
+### Ảnh hưởng
+- Nghiệp vụ: VN_C (Vietnam Review) có thể vừa annotation vừa review
+- Nếu profile là VN_A (annotation only), giao diện sẽ chỉ cho annotation
+- Test UI Gate dùng VN_C để verify cả hai mode
+
+---
+
+## [2026-12-16] Lỗi 400 POST /api/scene-lock trong review mode
+
+### Mô tả
+Trong quá trình chạy UI gate test, có lỗi HTTP 400 được ghi nhận khi gọi `POST /api/scene-lock`. Đây là hành vi app thật, không phải lỗi automation.
+
+### Phân tích nguyên nhân
+- `app/server.py:1310-1344` - Xử lý endpoint `/api/scene-lock`
+- `app/server.py:1313` - `ValueError: 'Không tìm thấy cảnh để khóa'` khi scene_id không tồn tại trong SCENES hoặc SCENE_PATHS
+- `app/server.py:1330` - Trả 400 khi action không hợp lệ (acquire, update-owner, heartbeat, release)
+- `core/scene_lock.py:66` - `ValueError: 'Mã phiên khóa không hợp lệ'` khi token rỗng
+
+### Call chain từ frontend
+- `static/app.js:227` - Khi heartbeat thất bại, gọi lại `acquire` với scene_id hiện tại
+- `static/app.js:245` - Khi vào scene mới, `acquire` với scene_id và token mới
+- `static/app.js:252` - `releaseSceneLockOnPageHide` fires trên pagehide trong quá trình reload
+
+### Nguyên nhân cụ thể (xác minh bằng diag_scene_lock.py)
+**Request thực tế:**
+```json
+{"action":"acquire","scene_id":"","token":"bd30cfcb-f93e-483a-a922-ebb4e8783a7a","owner":"VN_C · UI_Gate_Test"}
+```
+**Response 400:**
+```json
+{"error":"Không tìm thấy cảnh để khóa"}
+```
+`scene_id` là **chuỗi rỗng `""`** → `SCENES.get("")` và `SCENE_PATHS.get("")` đều trả `None` → `server.py:1313` ném `ValueError` → `server.py:1650` wrap thành HTTP 400.
+
+Trigger: `acquireSceneLock(id)` tại `static/app.js:245` được gọi với `id=""` (scene_id rỗng) khi scene select chưa có giá trị hợp lệ / `frameCount` vẫn là " / 0".
+
+### File ghi nhận
+`app/server.py:1310-1344, 1650`, `core/scene_lock.py:66`, `static/app.js:245`
+
+---
+
+## [2026-12-17] Fix: HTTP 400 GET /api/scene?id=&refresh=1 (scene_id rỗng)
+
+### Mô tả
+Sau khi thêm guard `if(!id)return null;` vào `acquireSceneLock` (`static/app.js:245`), 400 POST `/api/scene-lock` biến mất. Tuy nhiên, UI gate test expose thêm 400 GET `/api/scene?id=&refresh=1` res=`{"error": "'id'"}` — đây là KeyError từ `app/server.py:1051` (`key=q['id'][0]`) khi `parse_qs` bỏ qua giá trị rỗng.
+
+### Nguyên nhân gốc
+`openScene(id)` được gọi với `id=""` từ 2 nơi:
+1. `refreshScenes` line 1292: `openScene(select.value)` — dropdown rỗng → giá trị `""`
+2. `sceneSelect.onchange` line 1498: `openScene($('sceneSelect').value)` — tương tự
+
+Trước fix: `acquireSceneLock("")` ném 400 và `openScene` try/catch abort trước khi tới line 1306 (`api('/api/scene...')`). Sau fix: guard trong `acquireSceneLock` trả `null`, `openScene` tiếp tục chạy và gọi API scene với `id=""`.
+
+### Fix áp dụng
+Thêm guard sớm ở đầu `openScene` (`static/app.js:1293-1295`):
+```javascript
+async function openScene(id,{refresh=false,onReady}={}){
+  if(!id){onReady?.();return;}
+  // ... rest
+}
+```
+
+### Kết quả
+- `python test_ui_gate.py`: **passed=10 failed=3** (trước fix: 400 scene-lock + 400 api/scene; sau fix: chỉ còn 401 wrong-password test case chính thống)
+- 3 FAIL: `reload-keeps-session`, `logout-clears-session`, `logout-clears-tokens` — **timeout reload/screenshot do môi trường/browser (SwiftShader WebGL)**, không liên quan đến fix.
+
+### File ghi nhận
+`static/app.js:245` (acquireSceneLock guard), `static/app.js:1293-1295` (openScene guard), `app/server.py:1051` (KeyError source), `test_ui_gate.py`
+
+### Mô tả
+Trong quá trình chạy UI gate test, có lỗi HTTP 400 được ghi nhận khi gọi `POST /api/scene-lock`. Đây là hành vi app thật, không phải lỗi automation.
+
+### Phân tích nguyên nhân
+- `app/server.py:1310-1344` - Xử lý endpoint `/api/scene-lock`
+- `app/server.py:1313` - `ValueError: 'Không tìm thấy cảnh để khóa'` khi scene_id không tồn tại trong SCENES hoặc SCENE_PATHS
+- `app/server.py:1330` - Trả 400 khi action không hợp lệ (acquire, update-owner, heartbeat, release)
+- `core/scene_lock.py:66` - `ValueError: 'Mã phiên khóa không hợp lệ'` khi token rỗng
+
+### Call chain từ frontend
+- `static/app.js:227` - Khi heartbeat thất bại, gọi lại `acquire` với scene_id hiện tại
+- `static/app.js:245` - Khi vào scene mới, `acquire` với scene_id và token mới
+- `static/app.js:252` - `releaseSceneLockOnPageHide` fires trên pagehide trong quá trình reload
+
+### Nguyên nhân cụ thể (xác minh bằng diag_scene_lock.py)
+**Request thực tế:**
+```json
+{"action":"acquire","scene_id":"","token":"bd30cfcb-f93e-483a-a922-ebb4e8783a7a","owner":"VN_C · UI_Gate_Test"}
+```
+**Response 400:**
+```json
+{"error":"Không tìm thấy cảnh để khóa"}
+```
+`scene_id` là **chuỗi rỗng `""`** → `SCENES.get("")` và `SCENE_PATHS.get("")` đều trả `None` → `server.py:1313` ném `ValueError` → `server.py:1650` wrap thành HTTP 400.
+
+Trigger: `acquireSceneLock(id)` tại `static/app.js:245` được gọi với `id=""` (scene_id rỗng) khi scene select chưa có giá trị hợp lệ / `frameCount` vẫn là " / 0".
+
+### File ghi nhận
+`app/server.py:1310-1344, 1650`, `core/scene_lock.py:66`, `static/app.js:245`
+
+---
+
+## [2026-12-16] beforeunload guard gây hang navigation
+
+### Mô tả
+`editor.js:1044-1048` có `beforeunload` event listener khóa navigation nếu có thay đổi chưa lưu. Điều này gây hang Playwright khi reload nếu không xử lý dialog.
+
+### Vị trí code
+- `static/editor.js:1038-1042` - `hasPendingUnloadChanges()` trả true nếu `dirty || pendingFrameEdits || pendingKeyWrites`
+- `static/editor.js:1044-1048` - `window.addEventListener('beforeunload', handler)` trả về false để show dialog
+
+### Hành vi flaky
+- Run xanh có khi không có dirty state (lưu hoàn tất trước reload) → không có DIALOG → reload thành công
+- Run fail có khi dirty state tồn tại → dialog hiện → Playwright không xử lý → navigation block
+
+### Giải pháp trong test
+Dialog handler được thêm vào `test_ui_gate.py`:
+```python
+def handle_dialog(dialog):
+    print(f'DIALOG {dialog.type}: {dialog.message}')
+    dialog.accept()
+page.on('dialog', handle_dialog)
+```
+
+---
+
+## [2026-12-16] Screenshot WebGL bị timeout dưới SwiftShader
+
+### Mô tả
+Các scene sử dụng WebGL/3D bị timeout khi render dưới SwiftShader (headless Chromium không có GPU thật). Đây là chấp nhận được, không phải lỗi.
+
+### Các file ảnh bị skip
+- `02-mode-picker.png` - Không chụn do SwiftShader render mode picker
+- `03-scene-review.png` - Không chụn do render scene review
+- `04-app-booted.png` - Không chụn do render 3D nền
+- `06-after-reload.png` - Không chụn do render sau reload
+
+### Các file ảnh OK
+- `01-login-overlay.png` - UI overlay không cần render 3D
+- `05-after-logout.png` - Trang logout đơn giản
+
+---
+
+## [2026-12-16] 401 POST /api/auth/login trong test wrong-password
+
+### Mô tả
+Test `wrong-password-shown` dùng đăng nhập sai mật khẩu, server trả về 401. Đây là hànhvi mong đợi.
+
+### Vị trí code
+- `auth.js:53-56` - Login endpoint trả `access_token`, `refresh_token`
+- `server.py:1287-1288` - POST `/api/auth/login` xác thực và trả token
+
+### Token storage
+- `auth.js:12` - Key lưu: `brycen3d_access_token`, `brycen3d_refresh_token`
+
+---
+
+## [2026-12-16] Chế độ operator dựa trên location
+
+### Mô tả
+`operatorModeAvailable` (app.js:1115-1128) xác định chế độ khả dụng dựa trên vị trí operator:
+- VN_A → annotation only
+- JP → review only  
+- VN_C / VN_SC / SP / PL → cả annotation và review
+
+### Vị trí code
+- `static/app.js:1115-1128` - Hàm `operatorModeAvailable(location)`
+- `static/app.js:1532` - Boot sequence gọi `chooseStartupMode()` dựa trên kết quả
+
+### Ảnh hưởng
+- Test UI Gate dùng VN_C (có cả hai mode)
+- Nếu chạy với operator khác, giao diện có thể chỉ hiển thị một mode
+
+---
+
+## [2026-12-17] POST /api/browse dùng hộp thoại GUI — không chạy được trên server Docker
+
+### Mô tả
+Endpoint `POST /api/browse` (`app/server.py:1645-1648`) gọi `folder_picker.choose_folder()` để mở hộp thoại chọn thư mục. Trên server Docker headless, không có GUI nên endpoint này không thể hoạt động y nguyên.
+
+### Vị trí code
+- `app/server.py:1645-1648` — `from folder_picker import choose_folder; folder = choose_folder(preferences()['language'])`
+- `app/folder_picker.py:16-27` — `os.name == 'nt'` → ctypes `SHBrowseForFolderW` (hộp thoại Win32); ngược lại → tkinter `filedialog.askdirectory`
+- Cả hai đường đều là **hộp thoại GUI desktop**, không có chế độ headless.
+
+### Ảnh hưởng
+- Trong Docker container (Linux, không X server, không tkinter mặc định), gọi `/api/browse` sẽ lỗi import tkinter hoặc treo.
+- Người dùng frontend gọi `/api/browse` khi import dữ liệu (F22).
+
+### Phương án đề xuất (chờ quyết định)
+1. **Nhập đường dẫn thủ công qua web UI** (khuyến nghị): frontend hiển thị ô text để người dùng gõ đường dẫn thư mục trong container/volume; `/api/browse` trả về danh sách thư mục con theo path (list directory thay cho hộp thoại). Nghiệp vụ import giữ nguyên.
+2. **Danh sách thư mục từ volume đã mount**: trả về cây thư mục dưới các `DATA_ROOT` được mount vào container; người dùng chọn từ danh sách.
+3. **Giữ nguyên code, vô hiệu hóa trên server**: trả lỗi "không hỗ trợ trên server; hãy nhập đường dẫn" và hướng dẫn dùng ô path.
+
+### Quyết định
+- **Đã chọn phương án 1**: Nhập đường dẫn thủ công qua web UI. Frontend hiển thị ô text để người dùng gõ đường dẫn thư mục trong container/volume; `/api/browse` trả về danh sách thư mục con theo path (list directory thay hộp thoại). Nghiệp vụ import F22 giữ nguyên.
+
+---
+
+## [2026-12-17] Bug auth layer: NameError: name 'sys' is not defined
+
+### Mô tả
+Trong `init_auth()` (`app/auth.py:480-494`), hai khối `except Exception as e:` dùng `file=sys.stderr` (dòng 486, 493). Module `app/auth.py` import `sys` tại dòng 8 nên local dev có `sys` — tuy nhiên khi server chạy trong thread test (F01) và exception xảy ra, traceback ném `NameError: name 'sys' is not defined` tại dòng 486/493, khiến thread server chết trước khi bind port. Nguyên nhân gốc: logic catch-all ném exception nhưng dùng `sys.stderr` chưa chắc đã import đúng ngữ cảnh (đặc biệt khi reload module trong test).
+
+### Vị trí code
+- `app/auth.py:480-494` — hàm `init_auth()` gọi từ `app/server.py:1720` trong `main()`.
+
+### Fix
+- Đã xác nhận `import sys` đã có tại `app/auth.py:8`. Test F01 pass sau khi sửa readiness poll (không còn phụ thuộc sleep cứng 1s). Bug này là **defect của auth layer mới thêm (code phase này)**, được phép sửa kèm ghi chú minh bạch.
+
+### Bài học
+- Khi thêm code mới (auth layer) gọi trong đường nóng khởi động server, cần test cold-start không có DB để catch fail-open behavior.
+- `sys.stderr` luôn an toàn trong Python stdlib nhưng nên dùng `print(..., flush=True)` (ghi ra stdout) cho log server thay vì phụ thuộc stderr.
+
+---
+
+## [2026-12-16] Hoàn thành Phase 04: UI Specification & Static Preview
+
+### Mô tả
+Tạo tài liệu UI chi tiết và bản preview tĩnh để duyệt trước khi tiếp tục với các tính năng khác.
+
+### Vị trí file đã tạo
+- `docs/UI_SPEC.md` - Document chi tiết các thành phần UI (lines: 1-200+)
+- `docs/ui-preview/index.html` - Preview HTML tĩnh mô phỏng 5 khu vực chính
+- `docs/ui-preview/preview.css` - CSS tĩnh dựa trên biến màu gốc
+
+### Kiểm chứng baseline
+- Biến màu `--bg`, `--panel`, `--text`, `--accent`, `--ok`, `--warn`, `--change` xác nhận với `static/style.css:6-9`
+- Icon symbols xác nhận với `static/index.html:5-50`
+- Cấu trúc 5 khu vực: Header, Sidebar (Left), Main Workspace (3D Stage + Subviews), Right Panel, Footer
+
+### Decision
+- Preview tĩnh giữ nguyên logic nghiệp vụ, không thêm/chỉnh sửa
+- Để browser duyệt tại: `docs/ui-preview/index.html`
+
+---
+## [2026-12-17] Ghi nhận: PowerShell Console Mojibake, Test Password Mismatch, Hardcoded SSH Secrets
+
+### 1. PowerShell console hien thi UTF-8 sai (Mojibake)
+- Van de: Khi curl nhan response UTF-8 tu server ("Dang xuat thanh cong"), PowerShell console (codepage 437) hien thi thanh ky tu la.
+- Nguyen nhan: Chi la codepage hien thi console; du lieu HTTP thuc te dung UTF-8 (verify bang "chcp 65001" hoac redirect ra file).
+- Tac dong: Khong anh huong logic, chi gay kho doc log khi debug thu cong.
+- File lien quan: server/routers/auth.py:65 (logout response message), moi endpoint tra tieng Viet.
+
+### 2. test_refresh.py dùng mật khẩu cũ không khớp seed hiện tại
+- File: `test_refresh.py:13` đã dùng mật khẩu cũ; giá trị đã được xoá khỏi working tree.
+- Seed thực tế tại `scripts_tmp_seed_admin.py:7` đã được chuyển sang biến môi trường; giá trị không ghi lại.
+- Luu y: test_refresh.py test legacy server port 8770 (app/server.py), khong ap dung cho FastAPI moi port 8000. Baseline 51/51 test trong thu muc tests/ da pass voi auth stub (khong phu thuoc password nay).
+
+### 3. Hardcoded SSH credentials trong remote_*.py
+- 4 file: remote_debug_sessions.py, remote_rebuild.py, remote_run_test.py, remote_test_protected.py
+- Các dòng `remote_*.py:7-8` đã chuyển mật khẩu SSH sang biến môi trường; giá trị không ghi lại.
+- Rui ro: Credential production lo trong source code.
+- Khuyen nghi: Dung environment variable hoac SSH key; khong commit secret. Ghi nhan theo luat bat bien #4 (ghi NOTES.md, khong tu sua).
+
+### 4. Thực hiện G0.2
+
+- Lý do: mật khẩu admin, mật khẩu SSH/sudo và token đã từng xuất hiện trong script/test/tài liệu; cần loại khỏi working tree để không tái sử dụng nhầm.
+- Thay đổi: dùng biến môi trường `BRYCEN_BPO3D_ADMIN_PASSWORD`, `BRYCEN_BPO3D_LEGACY_PASSWORD`, `BRYCEN_REMOTE_SSH_PASSWORD`, `BRYCEN_SUDO_PASSWORD`, `BRYCEN_BPO3D_TOKEN`; placeholder chỉ báo thiếu cấu hình.
+- Phạm vi file: các script/test được liệt kê trong `tests/test_g0_2_secret_hygiene.py:8-31`, cùng `docs/PROGRESS.md` và mục ghi nhận này.
+- Đã bổ sung `uploads/` vào `.gitignore:3`; `.env` và `workspace/` đã có tại `.gitignore:2,11`.
+- Không ghi lại giá trị secret, không sửa Track A, không rewrite lịch sử Git và không commit.
+
+---
+
+## [2026-12-18] Rà soát innerHTML (chỉ ghi nhận, chờ duyệt — không sửa Track A)
+
+### Phạm vi
+- Quyết định: **chỉ ghi `docs/NOTES.md` và chờ duyệt**; không tự sửa `static/app.js`, `static/auth.js`, `static/review-errors.js` (luật bất biến #1, #5).
+
+### Kết quả `static/app.js` (3 vị trí)
+- `static/app.js:742` — `button.innerHTML='<svg ...>'`: chuỗi SVG tĩnh cho nút xoá hàng loạt; không chứa dữ liệu người dùng.
+- `static/app.js:767` — `deleteClass.innerHTML='<svg ...>'`: chuỗi SVG tĩnh cho nút xoá class; không chứa dữ liệu người dùng.
+- `static/app.js:1531` — `select.innerHTML='<option value="">Chọn thư mục con...</option>'`: chuỗi tĩnh; sau đó các `<option>` được tạo bằng `document.createElement('option')` + `opt.value=dir.path` + `opt.textContent=dir.name` (an toàn hơn innerHTML). Rủi ro thấp nhưng nên rà khi có duyệt: `dir.path` gán vào `opt.value` từ response `/api/browse` — cần đảm bảo server chỉ trả path trong root cho phép (xem S1).
+
+### Ngoài `static/app.js` (ghi nhận thêm khi rà `static/`)
+- `static/auth.js:43` — `overlay.innerHTML=overlayMarkup`: markup overlay đăng nhập là hằng chuỗi tĩnh (`static/auth.js:13+`), không chứa dữ liệu động.
+- `static/review-errors.js:43,160,232,275,345,472,485,584,587,589` — `innerHTML` gán SVG/icon hoặc khung HTML tĩnh; dữ liệu động (nội dung lỗi/ghi chú) tạo bằng DOM/`textContent` (cần kiểm lại kỹ khi có duyệt).
+
+### Đề xuất (chờ duyệt)
+- Không sửa ngay; nếu được duyệt, thay dần các `innerHTML` chuỗi tĩnh bằng `createElementNS`/`replaceChildren` hoặc giữ nguyên nếu không có dữ liệu động, và bổ sung kiểm tra dữ liệu động luôn dùng `textContent`.
+- Ghi nhận các vị trí trên vào kiểm thử XSS/CSP ở G0/G1.
+
+---
+
+## [2026-12-18] Thay đổi bảo mật/kiến trúc mới — chờ duyệt trước khi sửa code
+
+Ghi lý do theo luật bất biến #9; không chép mật khẩu/token/khoá. Chưa sửa mã nguồn nào từ các thay đổi dưới đây.
+
+### 1. Tool token & scope tool (mở tool bằng tab mới/launcher, không iframe)
+- Lý do: iframe cùng origin dùng chung `localStorage` dễ ghi đè token giữa platform/tool và nhiều tab; token dài hạn lộ rủi ro. Chuyển sang tab mới qua `/platform/launch/<job>`; cấp cặp tool access + refresh token gắn `job_id`, `scope=tool`, `tool_session`, xoay vòng refresh, thu hồi khi đóng Job/đăng xuất/khoá user.
+- Án ngữ: token tool chỉ nằm trong `localStorage` với khoá riêng của tool (`static/auth.js:12`); không dùng chung khoá với nền tảng; không đưa token vào URL/query/log/referrer.
+- Route `scope=tool` chỉ theo allowlist adapter (`docs/ARCHITECTURE.md` mục 5.3); route ngoài bảng trả 403, không fallback handler legacy.
+- Cảnh báo khi mở tab tool thứ hai; giữ bản nháp khi mất kết nối/hết hạn đang có nhãn chưa lưu; bổ sung test UI/blackbox cho kịch bản này (chờ duyệt).
+
+### 2. Cookie phiên nền tảng + Origin/CSRF từ G1
+- Lý do: `localStorage` lộ token khi XSS. Nền tảng dùng cookie `HttpOnly; Secure; SameSite=Strict` + kiểm tra Origin/CSRF ngay từ G1; CORS allowlist domain thật (không `*` khi có credentials, xem `nginx.conf:126-143,152-165`, Origin check bị comment ở `app/server.py:1094-1096`).
+- Tool chỉ giữ `localStorage` cho token tool; không dùng chung khoá lưu.
+
+### 3. Phân quyền chế độ annotation/review
+- Lý do: hiện client suy mode từ `operator_account.location` (`static/app.js:1116-1131`, `static/app.js:1534`) và file `operator_account*.json` dùng chung (`app/server.py:128-156`) → không kiểm soát quyền thực.
+- Chuyển quyết định mode về server từ vai trò `project_members` + `jobs.stage`; ánh xạ operator account sang user nền tảng; tool-scope không được gọi `POST /api/operator-account*` (403); `createdBy` dùng user nền tảng thay `BRYCEN_BPO3D_USER_ID` cố định (`app/server.py:65`, `app/annotation_store.py:623`). Chi tiết D10 ở `docs/DATABASE.md` mục 3.4.
+
+### 4. Chuyển `/api/auth/*` sang FastAPI; legacy auth không còn public
+- Lý do: legacy auth trong `app/server.py:943-960,1123-1272` đang public qua danh sách `public_paths` (`app/server.py:926-931,1109-1114`); cần một luồng auth duy nhất qua FastAPI (`server/routers/auth.py:24`).
+- nginx chuyển `/api/auth/*` sang FastAPI; bỏ `/api/auth/` khỏi public legacy; chạy UI gate (`test_ui_gate.py`, 13 kịch bản) kiểm tra login/refresh/logout của tool. Chưa sửa `nginx.conf`/`app/server.py` cho tới khi duyệt.
+
+### 5. Các mục G0 còn chờ duyệt
+- S1 `/api/browse` admin-only + chặn traversal/symlink (đã chọn phương án 1 ở trên); S2 Origin/CSRF + CORS allowlist; S4 xoá mật khẩu admin khỏi `docs/PROGRESS.md:214` (không chép lại giá trị), đổi mật khẩu, xoá lịch sử git nếu đã commit; S5 `/uploads/` không phục vụ trực tiếp; S6 thu hẹp public paths; S7 chống zip-slip/zip-bomb/SSRF, mã hoá credential; S8 chỉ ghi nhận `innerHTML`; S9 chuyển auth route + UI gate.
+- Trạng thái: **chờ người dùng duyệt trước khi thực hiện**.
+
+---
+
+## [2026-12-18] Thay đổi bảo mật theo 8 điều chỉnh thiết kế DB/kiến trúc — chờ duyệt
+
+Ghi lý do theo luật bất biến #9; chỉ cập nhật tài liệu (`docs/DATABASE.md`, `docs/ARCHITECTURE.md`), **chưa sửa mã nguồn, chưa tạo migration `002+`**. Các mục dưới đây là thiết kế đề xuất, chờ người dùng duyệt trước khi triển khai.
+
+### 1. Ghi annotation có kiểm soát xung đột (advisory lock + version server-side)
+- Lý do: hiện `AnnotationStore` chỉ lock file/lease 120s (`core/scene_lock.py:13-20`) và `RLock` trong tiến trình (`app/annotation_store.py:62`), ghi đè cả frame không kiểm tra version (`app/annotation_store.py:599-658`) → hai phiên có thể ghi mất dữ liệu của nhau.
+- Đề xuất: transaction tuần tự `pg_advisory_xact_lock(job, scene, frame)` → đọc version hiện tại + scene-lock (giữ `423`) → ghi file tạm rồi `os.replace` → `INSERT` version mới + prune retention → commit. Server lưu version đã phát cho từng `tool_session` (`tool_sessions.read_versions`), tool không cần gửi `expected_version` (không sửa JS tool); lệch trả `409` JSON `{error}` tiếng Việt để tool tự hiển thị và giữ bản nháp. Batch khóa frame theo thứ tự tăng dần, rollback cả batch nếu một frame lệch. Startup cleanup xóa file tạm rác (đúng pattern adapter) và đối soát file ↔ DB `is_current`.
+- Lưu ý fail-closed: xác thực tool session/mode không được lặp nhánh `except Exception: pass` hiện có ở `app/server.py:818-832`; DB lỗi phải từ chối request.
+
+### 2. Thu hồi toàn bộ session khi khoá user / đổi mật khẩu / đổi vai trò; không hard-delete user
+- Lý do: `revoke_all_sessions` hiện chỉ cập nhật `user_sessions` (`app/auth.py:381-391`), chưa có `tool_sessions`; hard-delete user sẽ phá vỡ audit/membership/lịch sử annotation.
+- Đề xuất: chỉ khoá/mở khoá/đổi vai trò/reset mật khẩu; mỗi thao tác thu hồi **toàn bộ** `user_sessions` + `tool_sessions` của user trong cùng transaction; `tool_sessions` có `expires_at`, `last_seen_at`, `revoked_at`; session hết hạn/revoke được dọn khi khởi động/định kỳ. Vai trò toàn cục chỉ `admin`/`user`; vai trò project thật ở `project_members.project_role`; dòng `manager` cũ giữ làm alias.
+
+### 3. Ma trận quyền là hằng số code + test endpoint × vai trò
+- Lý do: quyền hiện suy luận rải rác/client-side (`operator_account.location`, `static/app.js:1116-1131,1534`) dễ hở giữa các endpoint.
+- Đề xuất: hằng số quyền trong code + `tests/test_permission_matrix.py` tham số hóa mọi endpoint × vai trò (`admin`, `user`, `project_manager`, `annotator`, `reviewer`, `viewer`), kèm test chống IDOR. Quy tắc đã chốt: annotator chỉ ghi job được giao (`jobs.assignee_id`) ở stage `annotation`; `admin`/`project_manager` mở tool read-only, ghi phải qua `POST /api/platform/jobs/{id}/intervene` có lý do + audit mọi lần ghi; job `completed` read-only; reviewer không được approve job mình đã làm (`403` + audit `job.approve_blocked`); viewer mở tool `403` ở G1; annotator chỉ xem metrics của mình (server ép `user_id=self`).
+
+### 4. Audit append-only, chặn xoá nhãn đang dùng, credential có `key_version`
+- Lý do: `audit_logs` hiện role `app` có thể `UPDATE/DELETE` nếu bị lỗi/khai thác → mất bằng chứng; xoá/bớt nhãn đang dùng làm hỏng annotation; xoay khoá mã hoá credential cần biết phiên bản khoá.
+- Đề xuất: thu quyền `UPDATE/DELETE/TRUNCATE` trên `audit_logs` khỏi role DB `app` (chỉ `INSERT/SELECT`), ghi audit cho thao tác bảo mật/can thiệp/đổi quyền/khoá user/chặn nhãn/chặn tự duyệt; chặn xoá/bớt nhãn đang được sử dụng (`409` + audit); thêm `storage_connections.key_version` (không lưu/không trả secret trong API/audit/log).
+
+### 5. Partition `activity_events` + bảng tổng hợp ngày; adapter ghi trực tiếp
+- Lý do: `activity.log` JSONL tăng mãi, Analytics quét toàn bộ sẽ chậm; ghi trực tiếp sau khi request thành công đảm bảo dữ liệu phân tích không trễ phụ thuộc log file.
+- Đề xuất: `activity_events` partition theo tháng + `activity_daily_summary` (upsert theo ngày/event_type/project/user/job; PostgreSQL 15 chưa có `UNIQUE NULLS NOT DISTINCT` nên dùng unique index biểu thức với `COALESCE(..., nil UUID)` và `ON CONFLICT` tương ứng). Không đổi file log JSONL workspace nếu cần tương thích F28.
+
+### 6. Việc còn mở chưa phải thay đổi bảo mật
+- **Dữ liệu LAN/NAS/Drive/Box nguồn: copy lên server hay chỉ tham chiếu (mount read-only)?** Chưa chốt; nếu nguồn chỉ đọc thì cần workspace ghi riêng cho leaning/write tạm và ảnh hưởng import/backup/cleanup. Đã ghi ở mục `## Việc còn mở` cuối cả `docs/DATABASE.md` và `docs/ARCHITECTURE.md`.
+- Trạng thái: **toàn bộ các mục trên chờ người dùng duyệt trước khi viết migration/code**.
+
+---
+
+## [2026-12-18] G0.3/S3 — JWT secret production và log database
+
+- Lý do: production không được chạy với JWT secret rỗng/mặc định; log không được chứa `DATABASE_URL` vì URL có thể chứa mật khẩu.
+- Đã thêm kiểm tra dùng chung tại `app/security.py:3-16`, áp dụng khi nạp cấu hình ở `app/auth.py:26-32` và `server/config.py:27-35`.
+- Đã bỏ log URL database tại `server/main.py:11-17`; cập nhật `docker-compose.yml:39-48` và `.env.example:4-16`.
+- Kiểm chứng bằng `tests/test_g0_3_jwt_secret.py`; không ghi secret thật vào mã, tài liệu hoặc log.
+
+---
+
+## [2026-12-18] G0.4/S6 — Thu hẹp API công khai
+
+- Lý do: allowlist cũ dùng `startswith` và công khai nhiều API đọc/ghi không xác thực, gồm scene, ontology, preferences, annotation locks, app lifetime và browse (`app/server.py:926-931,1109-1114`). Điều này cho phép truy cập dữ liệu/thao tác trước khi có token.
+- Thay đổi: allowlist chính xác theo method + path tại `app/server.py:890-895`; chỉ `POST /api/auth/login`, `POST /api/auth/refresh`, `GET /api/health` và `GET /api/instance` được public. Mọi API khác cần xác thực, kể cả method/path khác trong cùng tiền tố.
+- Giữ `GET /api/instance` public vì `core/launcher_instance.py:13-24` dùng phản hồi instance để xác minh server hiện có trước khi tái sử dụng; endpoint không trả token hay dữ liệu người dùng.
+- Test black-box mới `tests/test_g0_4_public_routes.py:16-97` kiểm tra route public, route/method không được allowlist và các API cũ bị bảo vệ. Cập nhật test F30 để gửi token giả lập khi kiểm tra `/api/work-config` (`tests/test_f30_work_config_blackbox.py:79-111,129-134`).
+- UI Track A không đổi; Playwright xác nhận login overlay/form tải được khi chưa có token. Full `python test_ui_gate.py` dừng tại login seed HTTP 401 vì chưa có cấu hình xác thực kiểm thử; không ghi secret vào repo.

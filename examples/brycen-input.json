@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "Denso FCM/PVM + VLS BIN",
+  "paths": {
+    "camera_0": "Camera/FCM_undist_79/data/{frame}.jpg",
+    "camera_1": "Camera/PVM_mp4_f/data/{frame}.jpg",
+    "lidar": "OD/VLS_sync_FCM/data/{frame}.BIN"
+  }
+}

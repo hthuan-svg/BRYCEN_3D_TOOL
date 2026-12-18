@@ -1,0 +1,15 @@
+# User workspace data (never commit)
+workspace/
+uploads/
+# Bundled Windows Python runtime
+runtime/
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyc
+# Secrets
+.env
+*.env.local
+# OS junk
+Thumbs.db
+.DS_Store
