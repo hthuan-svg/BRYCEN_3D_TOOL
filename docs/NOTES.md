@@ -1,5 +1,23 @@
 # Ghi chú bug / đề xuất (không tự sửa)
 
+## [2026-12-18] G0.6/S2 — Khôi phục kiểm tra Origin và tắt CORS wildcard
+
+### Lý do bảo mật
+- `app/server.py:938-964` chuẩn hóa Origin và chỉ chấp nhận same-origin hoặc Origin thuộc `BRYCEN_BPO3D_ALLOWED_ORIGINS`; Origin thiếu, `null`, sai định dạng hoặc không được allowlist đều bị từ chối.
+- `nginx.conf:123-145` và `nginx.conf:137-148` không còn phát CORS headers; triển khai cùng origin không cần mở quyền CORS. Trước đó wildcard đi cùng `Access-Control-Allow-Credentials: true`.
+- `docker-compose.yml:43` chuyển biến allowlist cấu hình vào app; `.env.example:22-24` ghi cách cấu hình tùy chọn. Giá trị cấu hình là danh sách origin phân cách dấu phẩy, không lưu secret.
+- `app/server.py:1177-1178,1735-1753` chặn Origin không hợp lệ/thiếu trên POST/PUT/PATCH/DELETE; method không hỗ trợ vẫn trả 501 nếu Origin hợp lệ.
+- Test-first: `tests/test_g0_6_origin.py:50-91` tái hiện POST thiếu Origin lọt qua guard (400 thay vì 403), sau đó kiểm tra Origin lạ/thiếu, same-origin, allowlist, các write method và không có wildcard CORS.
+- Client tests gọi API trực tiếp được cập nhật gửi Origin cùng origin (`tests/test_g0_4_public_routes.py:33-38`, `tests/test_g0_5_browse.py:53-68`, `tests/test_f28_activity_log_blackbox.py:187-196`); không đổi kiểm tra auth hoặc hành vi Track A.
+- `test_ui_gate.py:37-40` gửi Origin same-origin cho bước seed operator qua urllib; `tests/test_ui_gate_config.py` kiểm tra header. Browser UI tự gửi Origin.
+
+### Giới hạn phạm vi
+- Write request không có Origin bị từ chối fail-closed theo S2; client API không phải trình duyệt cần gửi Origin trong allowlist.
+- Không làm các mục S5/S6/S9 hay bước G0 khác trong lần này.
+- Kiểm tra: focused tests 49 passed, 18 skipped; full `pytest tests/ -q` 110 passed, 20 skipped. UI gate người dùng chạy nhận HTTP 401 ở login; cần xác minh account test/instance. Không dùng credential khác hoặc nới lỏng auth. Không sửa `nginx.conf` vì hiện không phát CORS headers/wildcard (`nginx.conf:126-147`).
+
+---
+
 ## [2026-12-11] Mối không khớp giữa API_MAP.md và server.py cho API /api/catalog, /api/scene
 
 ### Mô tả
@@ -577,3 +595,15 @@ Ghi lý do theo luật bất biến #9; chỉ cập nhật tài liệu (`docs/DA
 - Tạo Compose project/DB/volume riêng, admin password + DB/JWT secrets ngẫu nhiên tạm thời, scene PCD giả. `python test_ui_gate.py`: 13 passed, 0 failed (login sai 401, login admin, mode Review, scene load/open, reload, logout). Không dùng dữ liệu hay volume đang chạy.
 - Gate ghi nhận thêm HTTP 401 cho các POST `/api/app-lifetime` và logout khi page chưa có token/đã logout; không thuộc assertions làm gate fail. Một lượt chạy cũ đã in request body có refresh token scratch trong log test; đây không phải credential thật, được ký bằng JWT secret dùng riêng cho scratch đã gỡ. Đã thêm `sanitize_request_body` để che password/access/refresh token trước khi ghi log; unit test xác nhận không rò credential.
 - Compose project UI test đã `down` không kèm `-v`; container/network và env file tạm đã gỡ, named volumes/image giữ lại. SSH key tạm đã xóa khỏi `authorized_keys`, key local/tunnel đã dọn.
+
+---
+
+## [2026-12-23] G0.6/S2 — UI gate trên Docker scratch (Playwright)
+
+- Bối cảnh: server thật không có mật khẩu admin khả dụng; kiểm chứng UI gate bằng 2 stack Compose scratch cô lập trong WSL2 Ubuntu-22.04 (port loopback `18770/18771`, DB/volume riêng, credential scratch tạm, không in/log secret). Không sửa Track A (`static/app.js`, `static/editor.js`, ...) và không nới auth/Origin.
+- Kết quả: `python test_ui_gate.py` trên stack `18771`: **13 passed, 0 failed** (seed operator VN_C, login overlay, wrong password 401, admin login, tokens, mode picker, Review, scene list, scene open có frame, reload giữ session, logout xoá overlay/token). HTTP 401 phụ vẫn chỉ là login sai, `/api/app-lifetime` trước khi có token và logout sau khi xoá token; không phải assertion fail.
+- Nguyên nhân harness cũ fail (chỉ sửa Track B/test harness):
+  - `scene-opens-with-frames` trước đây khớp regex `\d` với `#frameCount` mặc định `/ 0` (`static/index.html`), nên PASS giả; đã chặt lại: chờ option scene có value thật và `frameCount` > 0. Số liệu thật `/ 1` sau ~2 giây.
+  - Playwright mặc định dùng `chrome-headless-shell`; dưới SwiftShader (WebGL phần mềm) tiến trình này leak ~6.8 GB RAM/~1328s CPU, làm `page.reload()` treo. Chuyển launch sang `channel='chromium'` (new headless) cho reload ổn định; skipped screenshot evidence trên renderer phần mềm vì `page.screenshot()` đói renderer, không ảnh hưởng kết quả gate.
+  - Sau reload app luôn hỏi lại mode làm việc (`chooseStartupMode`/`showModePicker(true)`, `static/app.js:1186-1189`), nên gate cũ chờ scene list vô ích. Harness chờ hoặc overlay hoặc mode picker; nếu không có overlay (session còn) thì bấm `#startupReview` rồi mới yêu cầu scene list tải được. Nếu session mất, overlay xuất hiện và test fail ngay.
+- Test baseline: `python -m pytest tests/ -q` — 110 passed, 20 skipped. Scratch stacks đã stop (không xoá volume/DB). `docs/PROGRESS.md` cập nhật trạng thái gate.

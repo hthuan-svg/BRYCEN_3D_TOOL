@@ -1,7 +1,7 @@
 import unittest
 import json
 
-from ui_gate_config import load_gate_config, sanitize_request_body
+from ui_gate_config import load_gate_config, origin_headers, sanitize_request_body
 
 
 class UiGateConfigTests(unittest.TestCase):
@@ -18,6 +18,16 @@ class UiGateConfigTests(unittest.TestCase):
     def test_requires_admin_password_without_default(self):
         with self.assertRaisesRegex(RuntimeError, "BRYCEN_BPO3D_ADMIN_PASSWORD"):
             load_gate_config({})
+
+    def test_api_requests_include_same_origin_header(self):
+        self.assertEqual(
+            origin_headers("http://localhost:8770", "access-token"),
+            {
+                "Content-Type": "application/json",
+                "Origin": "http://localhost:8770",
+                "Authorization": "Bearer access-token",
+            },
+        )
 
     def test_redacts_credentials_and_tokens_from_request_logs(self):
         payload = (

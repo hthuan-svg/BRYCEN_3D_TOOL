@@ -33,6 +33,8 @@ def server():
 def request_status(server, method, path):
     data = json.dumps({}).encode("utf-8") if method == "POST" else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
+    if data is not None:
+        headers["Origin"] = server["url"]
     request = Request(server["url"] + path, data=data, headers=headers, method=method)
     try:
         with urlopen(request, timeout=5) as response:

@@ -187,7 +187,10 @@ class ServerTestBase(unittest.TestCase):
     def post(self, path, data):
         """Make a POST request and return response data."""
         url = self.url(path)
-        headers = {'Content-Type': 'application/json'}
+        headers = {
+            'Content-Type': 'application/json',
+            'Origin': f'http://127.0.0.1:{self.test_port}',
+        }
         headers.update(self.auth_headers)
         req = urllib.request.Request(
             url, 

@@ -906,6 +906,64 @@ PUBLIC_API_ROUTES = frozenset({
 })
 
 
+def _normalized_origin(value):
+    """Return a normalized HTTP(S) origin, or None for invalid values."""
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        if (
+            parsed.scheme.lower() not in ('http', 'https')
+            or not parsed.netloc
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in ('', '/')
+            or parsed.query
+            or parsed.fragment
+        ):
+            return None
+        port = parsed.port
+        host = parsed.hostname
+        if not host:
+            return None
+        netloc = host.lower()
+        if ':' in netloc and not netloc.startswith('['):
+            netloc = f'[{netloc}]'
+        default_port = 443 if parsed.scheme.lower() == 'https' else 80
+        if port is not None and port != default_port:
+            netloc = f'{netloc}:{port}'
+        return f'{parsed.scheme.lower()}://{netloc}'
+    except (ValueError, TypeError):
+        return None
+
+
+def _origin_allowed(handler):
+    origin = handler.headers.get('Origin')
+    if origin is None:
+        return False
+    if origin.strip().lower() == 'null':
+        return False
+    normalized = _normalized_origin(origin)
+    if normalized is None:
+        return False
+
+    configured = os.environ.get('BRYCEN_BPO3D_ALLOWED_ORIGINS', '')
+    allowed = {
+        value
+        for item in configured.split(',')
+        if (value := _normalized_origin(item.strip())) is not None
+    }
+    if normalized in allowed:
+        return True
+
+    forwarded_proto = handler.headers.get(
+        'X-Forwarded-Proto', ''
+    ).split(',', 1)[0].strip().lower()
+    scheme = forwarded_proto if forwarded_proto in ('http', 'https') else 'http'
+    request_origin = _normalized_origin(
+        f'{scheme}://{handler.headers.get("Host", "")}'
+    )
+    return normalized == request_origin
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def json(self, data, code=200):
@@ -1108,9 +1166,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._history_context=None;self._history_locked=False
         self._activity_request=None
         try:
-            # Cross-origin validation removed for Docker deployment (handled by reverse proxy)
-            # origin = self.headers.get('Origin')
-            # if origin and urllib.parse.urlsplit(origin).netloc != self.headers.get('Host'): return self.json({'error': 'Origin không hợp lệ'}, 403)
             n = int(self.headers.get('Content-Length', '0'))
             max_body = (
                 128 * 1024 * 1024 if self.path.startswith('/api/qa/')
@@ -1118,7 +1173,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else 2 * 1024 * 1024
             )
             if n > max_body: raise ValueError('Yêu cầu quá lớn; hãy nhập đường dẫn thư mục local')
-            d = json.loads(self.rfile.read(n) or b'{}')
+            body = self.rfile.read(n)
+            if not _origin_allowed(self):
+                return self.json({'error': 'Origin không hợp lệ'}, 403)
+            d = json.loads(body or b'{}')
             
             # Authentication check for protected API endpoints (POST)
             api_path = urllib.parse.urlsplit(self.path).path
@@ -1674,6 +1732,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
             APP_LIFETIME.leave()
             self._history_context=None
             if self._history_locked:ACTION_HISTORY.lock.release()
+
+    def _reject_untrusted_origin(self):
+        try:
+            body_length = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            self.json({'error': 'Content-Length không hợp lệ'}, 400)
+            return True
+        if body_length < 0 or body_length > 2 * 1024 * 1024:
+            self.json({'error': 'Yêu cầu quá lớn'}, 413)
+            return True
+        if body_length:
+            self.rfile.read(body_length)
+        if _origin_allowed(self):
+            return False
+        self.json({'error': 'Origin không hợp lệ'}, 403)
+        return True
+
+    def do_PUT(self):
+        if not self._reject_untrusted_origin():
+            self.send_error(501, 'Not Implemented')
+
+    def do_PATCH(self):
+        if not self._reject_untrusted_origin():
+            self.send_error(501, 'Not Implemented')
+
+    def do_DELETE(self):
+        if not self._reject_untrusted_origin():
+            self.send_error(501, 'Not Implemented')
 
 
 # [PHASE:P5] Periodically snapshot active Annotation scenes for local recovery.

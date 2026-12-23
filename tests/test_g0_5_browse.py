@@ -51,7 +51,7 @@ def auth_roles(monkeypatch, server):
 
 
 def request(server, method, path, token=None):
-    headers = {}
+    headers = {"Origin": server["url"]} if method == "POST" else {}
     body = None
     if token:
         headers["Authorization"] = f"Bearer {token}"

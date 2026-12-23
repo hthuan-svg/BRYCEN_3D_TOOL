@@ -23,3 +23,13 @@ def sanitize_request_body(body):
             if key in payload:
                 payload[key] = '[REDACTED]'
     return json.dumps(payload, ensure_ascii=False)
+
+
+def origin_headers(base_url, token=None):
+    headers = {
+        'Content-Type': 'application/json',
+        'Origin': base_url.rstrip('/'),
+    }
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    return headers
