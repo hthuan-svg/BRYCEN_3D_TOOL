@@ -2,6 +2,9 @@
 
 Cập nhật: 2026-12-24.
 
+## G0.8 — Track A/B, rà file:dòng và kiểm kê 89 unit test cũ
+- Thêm cột `Track` (F1–F30 = Track A), cập nhật toàn bộ `File:dòng` trong `docs/FEATURES.md` kèm `tests/test_g0_8_docs.py`; ghi `docs/NOTES.md` mục G0.8 kiểm kê riêng 89 unit test cũ / 56 fail (`ImportError` 53, `status code` 1, sai `WeeklyActivityLog` 2; PASSED liệt kê 31/33; `tests_legacy/` 25 file/49 test), **chưa sửa** test cũ. Kiểm tra: focused 4 passed; full pytest 145 passed, 24 skipped; Docker/UI gate WSL2 Ubuntu-22.04 scratch cô lập: app/db healthy, nginx health/root OK, `test_ui_gate.py` **13 passed, 0 failed**; stack đã `docker compose down` (giữ volume scratch), không đụng container/volume cũ.
+
 ## G0.7/S5 — Bảo vệ `/uploads/` (chỉ qua API + Nginx internal)
 - Nginx chặn `/uploads`, `/uploads/`; file chỉ qua `GET /api/uploads/<token>` (auth + quyền đọc scene + token AES-GCM hạn dùng) rồi `X-Accel-Redirect` tới location internal `/_internal_uploads/` (alias read-only `/app/uploads/`, hỗ trợ Range/Content-Type đúng).
 - Test `tests/test_g0_7_uploads.py`, `tests/test_g0_7_uploads_nginx.py` (Docker/Nginx scratch): focused 36 passed, 1 skipped; full pytest: 141 passed, 24 skipped; UI gate Docker scratch: **13 passed, 0 failed**. Chi tiết/lý do bảo mật: `docs/NOTES.md`.
@@ -29,8 +32,7 @@ Cập nhật: 2026-12-24.
 - Windows full tests: 98 passed, 20 skipped; Linux full 112 passed/1 skipped. Docker/Playwright: xem kết quả G0.5 ở trên; runtime image không có pytest.
 - `pytest tests/ -q` (G0.6): 110 passed, 20 skipped; G0.6 focused + tương thích callers: 49 passed, 18 skipped.
 - UI gate G0.6 Docker scratch cô lập (`channel='chromium'`, SwiftShader): 13 passed, 0 failed — login overlay, sai mật khẩu 401, đăng nhập admin, token, chọn Review, danh sách scene, mở scene có frame, reload giữ session không overlay, logout xoá session/token. Seed request đã có Origin same-origin; không bỏ qua xác thực. Chi tiết: `docs/NOTES.md` [2026-12-23].
-- Scratch stacks đã stop (giữ volume, không đụng server/volume hiện hữu).
-- 20 test skipped trên Windows đã kiểm chứng đủ trên môi trường phù hợp: browse POSIX và full suite trên WSL2 Linux **129 passed, 1 skipped** (skip duy nhất là test Windows fail-closed đã pass trên Windows); 2 test Nginx pass qua stack Docker scratch `brycen-nginx-proxy-test-1a2b3c4d` (port `18779`, đã stop, giữ volume). Không sửa test/security. Chi tiết: `docs/NOTES.md` [2026-12-23].
+- Scratch stacks đã stop (giữ volume, không đụng server/volume hiện hữu); 20 test skipped trên Windows đã kiểm chứng đủ trên môi trường phù hợp: browse POSIX và full suite trên WSL2 Linux **129 passed, 1 skipped** (skip duy nhất là test Windows fail-closed đã pass trên Windows); 2 test Nginx pass qua stack Docker scratch `brycen-nginx-proxy-test-1a2b3c4d` (port `18779`, đã stop, giữ volume). Không sửa test/security. Chi tiết: `docs/NOTES.md` [2026-12-23].
 
 ## Còn tồn đọng
 - Chưa rewrite lịch sử Git (cần duyệt).

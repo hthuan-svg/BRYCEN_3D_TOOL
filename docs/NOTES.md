@@ -1,5 +1,40 @@
 # Ghi chú bug / đề xuất (không tự sửa)
 
+## [2026-12-24] G0.8 — Track A/B, rà file:dòng và kiểm kê 89 unit test cũ
+
+### Kết quả rà `docs/FEATURES.md`
+- Đã thêm cột `Track`; toàn bộ F1–F30 hiện có đều là **Track A**. Chưa thêm dòng **Track B** vì bước này chỉ phân loại các tính năng hiện có, không mở phạm vi tính năng mới.
+- Đã rà lại toàn bộ `File:dòng` theo code hiện tại sau các thay đổi G0. Các vị trí thay đổi lớn:
+  - F1: `START_BRYCEN_BPO_3D.bat:1-15`, `app/portable_start.py:16-61,64-110`, `app/server.py:1848-1879` (thay vì chỉ `app/server.py:1392-1423` cũ).
+  - F2: `app/server.py:1129-1143`; F3: `app/server.py:1144-1163`; F4: `app/server.py:1164-1166`.
+  - F22: `app/server.py:1175-1181,1706-1724,1733-1749`; F24: `app/server.py:1725-1732`.
+  - F27: `core/action_history.py:8-56; app/server.py:972-993,1472-1477`; F28: `core/activity_log.py:8-45; app/server.py:87-107,979-989` (lớp thực tế là `WeeklyActivityLog`, không phải `ActivityLog`).
+  - F29: `app/review_errors.py:480-498; app/server.py:1860-1862` (không còn nằm trong `app/server.py` như ghi chú cũ tại `docs/NOTES.md:156-159`); F30: `app/server.py:1055; core/work_config.py:10-20`.
+- Test rà tài liệu: `tests/test_g0_8_docs.py` kiểm tra cột Track, F1–F30 = A, mọi file/range tồn tại và chứa anchor đặc trưng của tính năng, cùng sự hiện diện của mục G0.8 này.
+- Không sửa `app/`, `core/`, `static/`, `tests_legacy/` hay hành vi Track A.
+
+### Kiểm chứng WSL2 Docker/UI gate
+- Chạy trên WSL2 `Ubuntu-22.04` (Docker 29.10.2, Compose v5.8.1) với Compose project/network/volume riêng, cổng loopback ngẫu nhiên, secret scratch tạm không ghi ra file/log và scene PCD giả trong `workspace/Download/Data_Result`. Scratch dùng giới hạn CPU db 4 vCPU (WSL host chỉ có 4 CPU; `docker-compose.yml:82-95` đặt 6 vCPU), không sửa file compose gốc.
+- `docker compose up -d --build`: app/db healthy; Nginx `/health` và `/` trả 200. `test_ui_gate.py` chạy trực tiếp app port loopback (đúng đích `test_ui_gate.py:2` hướng tới app `:8770`): **13 passed, 0 failed**; các HTTP 401 phụ vẫn là login sai, `/api/app-lifetime` trước token và logout sau khi xoá token như G0.6.
+- Ghi nhận khi thử UI gate qua Nginx scratch ở cổng không chuẩn: seed login nhận 403 vì `nginx.conf:68` đặt `Host $host` (mất port) trong khi kiểm tra Origin so với Host (`app/server.py:960-967`). Triển khai gốc đặt Nginx ở 80/443 (`docker-compose.yml:7-9`) nên không gặp; không sửa auth/Origin/Nginx trong bước này.
+- Scratch stack đã `docker compose down` (không `-v`, giữ volume scratch), không đụng container/volume hiện hữu.
+
+### Kiểm kê 89 unit test cũ (56 fail) — giữ nguyên lịch sử, **chưa sửa**
+Nguồn lịch sử: `docs/NOTES.md:110-230` (bản ghi chạy ngày 2026-12-11: `56 failed, 33 passed in 7.39s`, tỷ lệ ghi `33/89`). Đây là bản kiểm kê quá khứ; không sửa các test cũ.
+
+| Nhóm nguyên nhân | Số test FAIL | Chi tiết |
+|---|---:|---|
+| `ImportError`: gọi hàm/class không tồn tại trong `app.server` do endpoint **xử lý inline** hoặc class nằm ở module khác | 53 | F1–F24: 48 test (F1–F24, trừ 1 test status code của F3 blackbox) + F25: 1 + F26: 2 + F29: 1 + F30: 1. Ví dụ symbol bị import sai: `get_loopback_url`, `get_catalog`, `get_scenes`, `get_scene`, `get_frame`, `post_annotation`, `get_review`, `get_qa_scan`, `get_work_config`; F29 import `XMLBackupWorker` từ `app.server` trong khi lớp ở `app/review_errors.py:480-498`. |
+| `status code` không 200 trong blackbox F3 | 1 | `test_f03_scene_blackbox.py`: test không có scene mẫu/không chuẩn bị dữ liệu nên status không phải 200. |
+| Sai tên class trong `core.activity_log` | 2 | `test_f28_activity_log.py` import `ActivityLog`; lớp thực tế là `WeeklyActivityLog` (`core/activity_log.py:8-45`). |
+| **Tổng FAIL** | **56** | Khớp tổng kết lịch sử `docs/NOTES.md:179-215`. |
+
+- Phần PASSED lịch sử ghi tổng **33**, nhưng danh sách liệt kê tại `docs/NOTES.md:217-221` chỉ cộng được **31** test (`1 + 14 + 6 + 10`): thiếu định danh 2 test PASS trong bản ghi cũ. Không tự bịa tên 2 test này; giữ nguyên chênh lệch 31 so với 33 để người đọc biết bản ghi lịch sử chưa đủ chi tiết.
+- Đối chiếu cây hiện tại (2026-12-24): `tests_legacy/` còn **25 file / 49 test** (F1–F24; gồm 48 `ImportError` và 1 `status code`), **chưa sửa** file nào. Các file cũ của F25/F26/F29/F30 và bản F28 cũ không còn trong `tests_legacy/`; không tạo lại file giả. Các test hiện hành nằm ở `tests/` (F27: `tests/test_f27_action_history.py` 11 test; F28: `tests/test_f28_activity_log.py` 8 test + `tests/test_f28_activity_log_blackbox.py` 5 test; F30: `tests/test_f30_work_config_blackbox.py` 6 test; F1/F2–F4/bulk có file blackbox/performance riêng), không tính vào 89 unit test cũ.
+- Kết luận: 89 unit test cũ (56 fail) được ghi nhận riêng làm bằng chứng kiểm kê và **chưa sửa**; không thay đổi kiểm tra bảo mật hay test hiện hành để làm xanh các test cũ.
+
+---
+
 ## [2026-12-18] G0.6/S2 — Khôi phục kiểm tra Origin và tắt CORS wildcard
 
 ### Lý do bảo mật
