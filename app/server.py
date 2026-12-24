@@ -55,6 +55,9 @@ from auth import (
     authenticate_user
 )
 
+# Upload delivery access control (G0.7/S5)
+from upload_access import UploadAccessError, resolve_download_request
+
 HERE = Path(__file__).resolve().parent.parent
 WORK = Path(env_value('BRYCEN_BPO3D_HOME', str(HERE / 'workspace'))).resolve()
 WORK.mkdir(parents=True, exist_ok=True)
@@ -1004,7 +1007,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 user_info = require_auth(self)
                 if not user_info:
                     return send_auth_required(self)
-            
+
+            if p.startswith('/api/uploads/'):
+                user_info = require_auth(self)
+                if not user_info:
+                    return send_auth_required(self)
+                token = p[len('/api/uploads/'):]
+                try:
+                    target = resolve_download_request(token, user_info)
+                except UploadAccessError as error:
+                    return self.json(
+                        {'error': error.message, 'code': error.code},
+                        error.status_code,
+                    )
+                self.send_response(200)
+                self.send_header('X-Accel-Redirect', target.accel_path)
+                self.send_header('Content-Type', target.content_type)
+                self.send_header('Cache-Control', 'private, no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.end_headers()
+                return
+
             if p == '/api/instance':
                 with APP_LIFETIME.lock:
                     if APP_LIFETIME.enabled and not APP_LIFETIME.pages:APP_LIFETIME.empty_since=APP_LIFETIME.clock()
