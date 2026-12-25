@@ -1,6 +1,8 @@
 # User workspace data (never commit)
 workspace/
 uploads/
+# Backup outputs (never commit)
+backups/
 # Bundled Windows Python runtime
 runtime/
 # Python caches

@@ -42,11 +42,13 @@ class Settings:
     WORKSPACE_DIR: Path = Path(os.getenv("BRYCEN_BPO3D_HOME", "workspace"))
     DATA_DIR: Path = BASE_DIR / "data"
 
-    # CORS
+    # CORS - same-origin deployment: no cross-origin permission is emitted by
+    # default; optional allowlist via BRYCEN_BPO3D_ALLOWED_ORIGINS (same env var
+    # as the legacy origin gate, app/server.py:951-958).
     BACKEND_CORS_ORIGINS: list[str] = [
-        "http://localhost",
-        "http://localhost:8080",
-        "https://your-domain.com"
+        value.strip()
+        for value in os.getenv("BRYCEN_BPO3D_ALLOWED_ORIGINS", "").split(",")
+        if value.strip()
     ]
 
     # Profiles (VN/MM)

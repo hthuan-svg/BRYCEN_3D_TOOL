@@ -1,5 +1,42 @@
 # Ghi chú bug / đề xuất (không tự sửa)
 
+## [2026-12-25] G1.2 — Docker verification (scratch stack WSL2)
+
+### Docker image build fix (Dockerfile)
+- **Lỗi build**: `FROM python:3.10-slim` hiện là trixie (Debian 13), repo pgdg trỏ bookworm → `libpq5` resolver lấy 19.x không tương thích với bookworm base.
+- **Fix**: Ghim `python:3.10-slim-bookworm` (Debian 12) cho cả builder và production; bookworm main repo có sẵn `postgresql-client-15`, không cần pgdg keyserver. Dockerfile:2,17-39.
+- **Lỡ**: Build ban đầu dùng `gpg --keyserver hkps://keyserver.ubuntu.com:80` — unreachable từ container (ENETUNREACH), phát sinh lỗi apt.
+
+### Kiểm chứng Docker (scratch stack)
+- Container `brycen-g12-nginx`, `brycen-g12-app`, `brycen-g12-platform-api`, `brycen-g12-db` chạy thành công; healthcheck pass.
+- Scene giả: `workspace/Download/Data_Result/20250101/1/20250101_000000_000000_0000000001/result/0001.json` → `discover()` trả 1 scene, `frame_order=[1]`.
+- `tests/test_step_1_2_platform_nginx.py`: **9 passed** — login, refresh, logout, cross-origin 403 qua nginx.
+- `test_ui_gate.py`: **13 passed, 0 failed** — UI gate 13/13 green qua nginx port 80.
+- Volume `workspace-data` bind mount tới `/mnt/c/Users/h_thuan/AppData/Local/Temp/opencode/g12_scratch/workspace` để tránh đụng dữ liệu gốc.
+
+### Lưu ý bảo mật
+- `BRYCEN_BPO3D_ALLOWED_ORIGINS` được set `http://localhost,http://127.0.0.1` trong scratch environment; nếu chạy nginx ở cổng không chuẩn (ví dụ 187xx), Origin check sẽ 403 vì nginx `Host $host` mất port (xem NOTES.md:39 G0.8).
+
+## [2026-12-24] G1.2 — platform-api (FastAPI) + nginx tách route auth
+
+### Lý do bảo mật (theo `docs/ARCHITECTURE.md:238`)
+1. **Port origin gate sang FastAPI** (`server/routers/auth.py:75-128,130-138`): legacy chặn mọi POST sai/thiếu Origin với 403 `{"error": "Origin không hợp lệ"}` (`app/server.py:1200-1201`, logic `_normalized_origin`/`_origin_allowed` tại `app/server.py:912-967`). FastAPI auth ban đầu chưa có nên POST login từ cross-origin sẽ bị chấp nhận — lỗ hổng so với hiện trạng. Đã port nguyên tắc: Origin thiếu/`null`/không parse được → từ chối; allowlist env `BRYCEN_BPO3D_ALLOWED_ORIGINS`; same-origin so với `Host` (+`X-Forwarded-Proto`), bỏ port mặc định 80/443. GET không check origin (giống legacy `do_GET`, `app/server.py:999+`).
+2. **Auth chuyển khỏi nginx-legacy path**: `/api/auth/*` giờ do platform-api phục vụ (`nginx.conf:143-153`, login rate-limit giữ nguyên `nginx.conf:193-202`); legacy không nhận được `/api/auth/*` qua nginx nữa. Không đổi hành vi công khai của legacy khi gọi trực tiếp :8770.
+3. **Siết CORS trong FastAPI** (`server/config.py:46-53`): danh sách hardcoded localhost cũ thay bằng env `BRYCEN_BPO3D_ALLOWED_ORIGINS` (cùng biến với origin gate legacy, `app/server.py:951-958`). Mặc định rỗng → không phát CORS headers nào (same-origin deployment, nginx đã trả lời preflight `nginx.conf:146-151`).
+4. **Port 8770 vẫn expose** (`docker-compose.yml:38`) trong giai đoạn D1 (song song legacy). Rủi ro còn lại: tool/legacy vẫn login trực tiếp qua :8770. Sẽ đóng tại cutover (D2) khi Track A dùng auth của platform.
+5. **Sai lệch nhỏ so với legacy**: body JSON không parse được → coi như `{}` (`server/routers/auth.py:140-149`) thay vì HTTP 500 của legacy (`app/server.py:1202` gọi `json.loads` không bọc try). Lý do: 500 từ parser là hành vi ngoài ý muốn, mọi message 400/401 "Thiếu..." vẫn giữ nguyên.
+6. **Logout không yêu cầu Bearer** (`server/routers/auth.py:217-228,313-360`): giống legacy (`app/server.py:1267-1292`) — refresh_token trong body đủ làm bằng chứng sở hữu session; chỉ ghi audit khi xác định được user.
+
+### Phát hiện kỹ thuật
+- **`server/` bắt buộc phải có `__init__.py`** (`server/__init__.py`): không có marker thì `server/` là namespace package và thua regular module `app/server.py` (legacy) khi `app/` nằm trên `sys.path` — cả trong test (`tests/test_g0_7_uploads.py:17-18` chèn `app/`) lẫn container (`PYTHONPATH=/app:/app/app` chứa `app/server.py`) → `import server.main` resolve nhầm, uvicorn crash. Đã tái hiện và xác nhận fix.
+- **Entrypoint override** (`docker-compose.yml:86`): image `ENTRYPOINT ["brycen-entrypoint"]` (`Dockerfile:82`) luôn exec legacy server; service platform-api phải override entrypoint chạy `uvicorn server.main:app --port 8000`. Healthcheck ở mức service (`docker-compose.yml:105-111`) đè image HEALTHCHECK (`Dockerfile:78`, curl :8770 — sẽ fail nếu giữ).
+- **`server/main.py` đổi mọi error body sang `{"error": ...}`** (`server/main.py:49-61`): FastAPI mặc định `{"detail": ...}` nhưng client đọc `result?.error` (`static/auth.js:55`) và legacy trả `{'error': ...}` (`app/server.py:894-896`).
+- Token phát hành bởi chính `app.auth` (`create_access_token`/`create_refresh_token`), cùng `JWT_SECRET`, cùng bảng `user_sessions` → **single issuer**, tool login cũ và platform dùng chung token (test cross-token: `tests/test_step_1_2_platform_nginx.py`).
+
+### Kiểm chứng
+- `tests/test_step_1_2_platform_api.py`: **26 passed** (contract qua TestClient: 401/400/403 body, origin POST, refresh rotation qua DB giả lập; cấu hình nginx/compose/Dockerfile).
+- Full pytest Windows: **179 passed, 40 skipped, 0 failed** (gồm 40 test Docker/UI cần env riêng, sẽ chạy khi duyệt `docker compose up -d --build`).
+
 ## [2026-12-24] G0.8 — Track A/B, rà file:dòng và kiểm kê 89 unit test cũ
 
 ### Kết quả rà `docs/FEATURES.md`

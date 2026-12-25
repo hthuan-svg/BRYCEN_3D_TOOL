@@ -1,7 +1,7 @@
 # Dockerfile for BRYCEN BPO 3D App
 # Multi-stage build for smaller image
 
-FROM python:3.10-slim AS builder
+FROM python:3.10-slim-bookworm AS builder
 
 # Install system dependencies for building (if needed)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -16,12 +16,17 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # Production stage
-FROM python:3.10-slim
+# Bookworm (Debian 12) pinned: its main repo ships postgresql-client-15, the
+# version matching the db service (postgres:15); trixie only has client 17.
+FROM python:3.10-slim-bookworm
 
-# Install runtime dependencies
+# Install runtime dependencies; postgresql-client-15 (pg_dump) comes from the
+# bookworm main repo — no external pgdg repo needed.
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
     curl \
     ca-certificates \
+    postgresql-client-15 \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user
@@ -38,12 +43,18 @@ COPY core/ ./core/
 COPY app/ ./app/
 COPY tests/ ./tests/
 COPY docs/ ./docs/
+COPY migrations/ ./migrations/
+COPY deploy/ ./deploy/
+COPY server/ ./server/
 COPY ontology*.json ./
 COPY README.md ./
 COPY THIRD_PARTY_LICENSES.txt ./
 
-# Create workspace directory with correct permissions
-RUN mkdir -p /app/workspace /app/uploads /app/static && \
+# Create runtime directories, install entrypoint, and fix ownership
+RUN mkdir -p /app/workspace /app/uploads /app/backups /app/static && \
+    chmod +x /app/deploy/entrypoint.sh /app/deploy/backup.sh /app/deploy/restore.sh && \
+    cp /app/deploy/entrypoint.sh /usr/local/bin/brycen-entrypoint && \
+    chmod +x /usr/local/bin/brycen-entrypoint && \
     chown -R appuser:appuser /app
 
 # Switch to non-root user
@@ -63,5 +74,5 @@ EXPOSE 8770
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD curl -f http://localhost:8770/api/health || exit 1
 
-# Entry point - run as script for proper imports
-ENTRYPOINT ["python", "app/server.py", "--no-browser"]
+# Entry point - apply migrations, then run the server
+ENTRYPOINT ["brycen-entrypoint"]

@@ -13,7 +13,10 @@ services:
       - ./uploads:/app/uploads:ro
       - nginx-logs:/var/log/nginx
     depends_on:
-      - app
+      app:
+        condition: service_healthy
+      platform-api:
+        condition: service_healthy
     restart: unless-stopped
     deploy:
       resources:
@@ -35,17 +38,21 @@ services:
       - "8770:8770"
     volumes:
       - workspace-data:/app/workspace
+      - backup-data:/app/backups
       - ./static:/app/static:ro
       - ./uploads:/app/uploads
     environment:
       - BRYCEN_BPO3D_PORT=8770
       - BRYCEN_BPO3D_HOME=/app/workspace
+      - BRYCEN_BPO3D_BACKUP_DIR=${BRYCEN_BPO3D_BACKUP_DIR:-/app/backups/db}
       - BRYCEN_BPO3D_BROWSE_ROOTS=${BRYCEN_BPO3D_BROWSE_ROOTS:-}
       - BRYCEN_BPO3D_ALLOWED_ORIGINS=${BRYCEN_BPO3D_ALLOWED_ORIGINS:-}
       - APP_ENV=${APP_ENV:-development}
       - SECRET_KEY=${SECRET_KEY}
       - JWT_SECRET=${JWT_SECRET}
-      - DATABASE_URL=${DATABASE_URL}
+      - DATABASE_URL=postgresql://app:${POSTGRES_APP_PASSWORD}@db:5432/brycen
+      - MIGRATION_DATABASE_URL=${MIGRATION_DATABASE_URL}
+      - POSTGRES_APP_PASSWORD=${POSTGRES_APP_PASSWORD}
       - ADMIN_USERNAME=${ADMIN_USERNAME}
       - ADMIN_EMAIL=${ADMIN_EMAIL}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
@@ -68,6 +75,46 @@ services:
       retries: 3
       start_period: 60s
 
+  platform-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: brycen-platform-api
+    # Overrides the image entrypoint (brycen-entrypoint execs the legacy server,
+    # deploy/entrypoint.sh); the platform backend runs uvicorn on the internal
+    # port 8000 only - no host port mapping, reached exclusively via nginx.
+    entrypoint: ["uvicorn", "server.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      - APP_ENV=${APP_ENV:-development}
+      - SECRET_KEY=${SECRET_KEY}
+      - JWT_SECRET=${JWT_SECRET}
+      - DATABASE_URL=postgresql://app:${POSTGRES_APP_PASSWORD}@db:5432/brycen
+      - BRYCEN_BPO3D_ALLOWED_ORIGINS=${BRYCEN_BPO3D_ALLOWED_ORIGINS:-}
+      - BRYCEN_BPO3D_HOME=/app/workspace
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        # Guarantees migrations (deploy/entrypoint.sh) completed before the
+        # platform API starts serving auth.
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 512M
+        reservations:
+          cpus: '1'
+          memory: 256M
+    healthcheck:
+      # Service-level healthcheck overrides the image HEALTHCHECK (port 8770).
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
   db:
     image: postgres:15-alpine
     container_name: brycen-db
@@ -77,7 +124,6 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
     volumes:
       - db-data:/var/lib/postgresql/data
-      - ./migrations:/docker-entrypoint-initdb.d:ro
     restart: unless-stopped
     deploy:
       resources:
@@ -102,4 +148,5 @@ volumes:
       o: bind
       device: /mnt/data/workspace
   db-data:
+  backup-data:
   nginx-logs:
