@@ -17,7 +17,7 @@ import os
 import urllib.parse
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 # Import app.auth functions directly (reuse existing logic)
@@ -31,6 +31,7 @@ from app.auth import (
     log_audit,
     get_db_connection,
     AuthError,
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -133,6 +134,41 @@ async def verify_origin(request: Request) -> None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Origin không hợp lệ"
         )
+
+
+# ==================== Platform session cookie (Bước 1.3) ====================
+# Track B platform UI authenticates with an HttpOnly cookie instead of keeping
+# the access token in JS (docs/ARCHITECTURE.md:305-317). The tool (Track A)
+# keeps reading the JSON body, so login/refresh responses are unchanged apart
+# from the extra Set-Cookie header.
+
+PLATFORM_COOKIE_NAME = "platform_session"
+
+
+def _request_is_https(request: Request) -> bool:
+    forwarded = request.headers.get("X-Forwarded-Proto", "").split(",", 1)[0].strip().lower()
+    if forwarded in ("http", "https"):
+        return forwarded == "https"
+    return request.url.scheme == "https"
+
+
+def set_platform_cookie(response: Response, token: str, *, secure: bool = False) -> None:
+    """HttpOnly + SameSite=Strict + Path=/; Secure khi đi qua https."""
+    response.set_cookie(
+        PLATFORM_COOKIE_NAME,
+        token,
+        max_age=JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=secure,
+    )
+
+
+def clear_platform_cookie(response: Response) -> None:
+    response.delete_cookie(
+        PLATFORM_COOKIE_NAME, path="/", httponly=True, samesite="strict"
+    )
 
 
 # ==================== Body helper (legacy: json.loads(body or b'{}'), app/server.py:1202) ====================
@@ -245,7 +281,7 @@ def _user_payload(user) -> Dict[str, Any]:
     responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
     dependencies=[Depends(verify_origin)],
 )
-async def login(request: Request):
+async def login(request: Request, response: Response):
     """Login endpoint - matches app/server.py:1217-1265"""
     body = await _read_json_dict(request)
     raw_username = body.get("username")
@@ -298,6 +334,8 @@ async def login(request: Request):
         request.headers.get("User-Agent"),
     )
 
+    set_platform_cookie(response, access_token, secure=_request_is_https(request))
+
     return LoginResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -312,6 +350,7 @@ async def login(request: Request):
 )
 async def logout(
     request: Request,
+    response: Response,
     current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
     """Logout endpoint - matches app/server.py:1267-1292: no Bearer required, the
@@ -356,6 +395,8 @@ async def logout(
                     )
                 conn.commit()
 
+    clear_platform_cookie(response)
+
     return LogoutResponse()
 
 
@@ -390,7 +431,7 @@ async def me_post(current_user: Dict[str, Any] = Depends(get_current_user)):
     responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 500: {"model": ErrorResponse}},
     dependencies=[Depends(verify_origin)],
 )
-async def refresh(request: Request):
+async def refresh(request: Request, response: Response):
     """Refresh tokens - matches app/server.py:1315-1364"""
     try:
         body = await _read_json_dict(request)
@@ -452,6 +493,8 @@ async def refresh(request: Request):
                      request.client.host if request.client else None, request.headers.get("User-Agent")),
                 )
                 conn.commit()
+
+        set_platform_cookie(response, new_access_token, secure=_request_is_https(request))
 
         return RefreshResponse(
             access_token=new_access_token,

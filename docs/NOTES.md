@@ -1,5 +1,41 @@
 # Ghi chú bug / đề xuất (không tự sửa)
 
+## [2026-12-25] G1.3 — Ma trận phân quyền + guard /api/platform (Bước 1.3)
+
+### Thay đổi bảo mật (lý do, chờ duyệt theo luật #9)
+1. **Cookie phiên nền tảng** (`server/routers/auth.py:145-171`): login/refresh phát hành thêm cookie
+   `platform_session` — HttpOnly, SameSite=strict, Path=/, Secure khi X-Forwarded-Proto/scheme là https,
+   max-age bằng tuổi access token; logout xoá cookie (`server/routers/auth.py:398`). Body JSON
+   login/refresh **không đổi** (tool Track A đọc body như cũ) — chỉ thêm header Set-Cookie
+   (`server/routers/auth.py:337`, `:497`). Rủi ro: trình duyệt giữ token trong cookie thay vì JS;
+   HttpOnly chặn đọc token từ script, SameSite=strict chặn cookie đi kèm request cross-site.
+2. **GET/HEAD/OPTIONS miễn check Origin** (`server/routers/platform.py:31,34-42`): khác legacy chỉ gate
+   POST (`app/server.py:941-967,1200-1201`). Lý do: SameSite=strict không gửi cookie trong request
+   cross-site nên GET không thể bị CSRF bằng cookie; method ghi vẫn check Origin như legacy. Nếu sau
+   này thêm endpoint đọc nhạy cảm có side-effect, phải tự gate lại.
+3. **Token scope=tool bị chặn khỏi mọi API nền tảng** trước khi chạm DB (`server/routers/platform.py:74-79`).
+   `create_access_token` thêm kwarg `scope` tuỳ chọn (`app/auth.py:101,136-137`) — payload mặc định giữ
+   nguyên, token hiện có của Track A không đổi cấu trúc.
+4. **Non-member xem detail project nhận 404 thay vì 403** (`server/routers/platform.py:146-174`): không
+   xác nhận project tồn tại (chống IDOR/enumeration, theo docs/DATABASE.md:489). Admin thấy mọi project.
+5. **Policy fail-closed**: mọi route `/api/platform` phải có entry trong `ENDPOINT_POLICY` hoặc
+   `PUBLIC_PLATFORM_ENDPOINTS` (`server/permissions.py`); route mới chưa khai báo → 403 cho mọi vai trò.
+   Test `test_endpoint_policy_covers_all_platform_routes` sẽ fail nếu thêm endpoint mà quên khai báo.
+6. **Hành vi legacy đã biết, giữ nguyên chờ quyết định riêng**: session revoke nuốt lỗi DB
+   (`app/server.py:818-832`) — platform guard tái dùng `get_current_user` (đã kiểm revoke + user active)
+   nên kế thừa đúng hành vi này; không sửa trong bước 1.3.
+
+### Sai lệch nhỏ trong test (không đổi app)
+- TestClient của starlette 0.38 hard-code host `testclient` → không hợp lệ cho cột INET
+  `user_sessions.ip_address`; test bọc ASGI gán `scope["client"]=("127.0.0.1",50000)`
+  (tests/test_permission_matrix.py) — chỉ trong test.
+
+### Vận hành scratch stack (G1.3, lưu lại cho lần sau)
+- `migration_runner` ALTER role `app` phải connect bằng superuser: scratch `.env` cần
+  `MIGRATION_DATABASE_URL=postgresql://postgres:...@db:5432/brycen` (`app/migration_runner.py:101-105,472-474`);
+  nếu thiếu, app rơi về `DATABASE_URL` (user `app`) và tự khoá chính nó.
+- Container chạy uid 999 (`appuser`, Dockerfile:61) → volume bind workspace phải chmod cho 999 ghi.
+
 ## [2026-12-25] G1.2 — Docker verification (scratch stack WSL2)
 
 ### Docker image build fix (Dockerfile)

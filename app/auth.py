@@ -97,7 +97,8 @@ def create_access_token(
     role_name: str = None,
     permissions: Dict = None,
     is_superuser: bool = False,
-    expires_delta: Optional[datetime.timedelta] = None
+    expires_delta: Optional[datetime.timedelta] = None,
+    scope: Optional[str] = None,
 ) -> str:
     """Create JWT access token - supports both User object and individual parameters"""
     # Handle both calling conventions:
@@ -130,6 +131,10 @@ def create_access_token(
         'jti': uuid.uuid4().hex,
         'type': 'access'
     }
+    # Optional scope claim (e.g. 'tool' for tool tokens); default payload is
+    # unchanged so Track A tokens stay byte-identical in structure.
+    if scope is not None:
+        payload['scope'] = scope
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
