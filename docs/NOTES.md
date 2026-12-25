@@ -1,5 +1,49 @@
 # Ghi chú bug / đề xuất (không tự sửa)
 
+## [2026-12-25] G1.4 — API admin: user + audit log (Bước 1.4)
+
+### Thay đổi bảo mật (lý do, chờ duyệt theo luật #9)
+1. **Reset mật khẩu không cần mật khẩu cũ** (`server/routers/admin.py:324-366`): admin đặt thẳng
+   `password_hash` rồi thu hồi toàn bộ phiên. Rủi ro: admin có thể chiếm tài khoản người khác —
+   đây chính là yêu cầu của bước (admin reset hộ); bù trừ bằng audit: mỗi lần reset 1 dòng
+   `user.reset_password` (`server/routers/admin.py:352-360`) ghi actor + username bị reset.
+2. **Login của user bị khoá trả 403 sạch thay vì 500** (`server/routers/auth.py:298-306`):
+   `authenticate_user` raise `AuthError(403)` cho user inactive (`app/auth.py:262-263`) nhưng
+   platform login không bắt → 500. Đã bắt `AuthError` → HTTPException 403, thông điệp khớp legacy
+   `app/server.py:1339`. Chỉ sửa Track B; legacy `app/server.py` không đổi.
+3. **CSRF + policy áp cho toàn bộ route mới** qua `Depends(platform_guard)`
+   (`server/routers/admin.py:23,129,154,222,328`); 5 route khai báo trong `ENDPOINT_POLICY`
+   chỉ `admin` (`server/permissions.py:121-125`, khớp `ROLE_PERMISSIONS["admin"]["users"/"audit"]`
+   `server/permissions.py:34-35`); route chưa khai báo → deny (fail-closed). POST/PATCH thiếu
+   Origin → 403 (đã test và smoke qua nginx).
+4. **Không bao giờ trả/log mật khẩu**: response user không có trường password
+   (`server/routers/admin.py:186-188`); details audit chỉ `{"username", "fields"}` — không chứa
+   mật khẩu (`server/routers/admin.py:74-95,208-210,310-312,357-360`); test assert mãi mật khẩu.
+5. **Shortcut — bảng `tool_sessions` chưa tồn tại** (thuộc DB7, bước mở Job): hiện mọi token
+   (kể cả `scope=tool`) là dòng `user_sessions` bị chặn theo `revoked_at` (`app/server.py:818-832`),
+   nên revoke bảng đó là đủ cho yêu cầu "thu hồi cả phiên tool". Khi tạo bảng `tool_sessions`
+   phải bổ sung thu hồi tại `server/routers/admin.py` (đã ghi chú shortcut trong code).
+6. **Không xoá cứng user**: không route DELETE (`server/routers/admin.py` chỉ GET/POST/PATCH);
+   khoá = `is_active=false` qua PATCH (`server/routers/admin.py:293-309`).
+7. **Transaction nguyên tố**: mỗi thao tác ghi = 1 connection/1 COMMIT — UPDATE users + revoke
+   `user_sessions` + INSERT `audit_logs` cùng lúc (`server/routers/admin.py:275-312,340-360`);
+   nếu hỏng giữa chừng, psycopg2 context manager rollback toàn bộ.
+8. **Chặn khoá/hạ vai trò admin cuối cùng (409)**: đếm admin active khác đích
+   (`server/routers/admin.py:115-123,263-271`) — điều kiện `role='admin' OR is_superuser`.
+9. **Lọc audit `user_id` = resource_id** (`server/routers/admin.py:371-374`): "xem log của user X"
+   (bị tác động), không phải actor — vì mọi thao tác admin có actor là chính admin gọi endpoint.
+
+### Bug môi trường có từ trước G1.4 (không sửa trong bước này, chờ chỉ đạo)
+- `tests/test_step_1_1_migrations.py::test_runner_baselines_legacy_001_and_backs_up_before_002`
+  fail khi `BRYCEN_TEST_PG_URL` **có** mật khẩu: test giả định URL admin không password
+  (`tests/test_step_1_1_migrations.py:399-401`) nhưng scratch PG bắt buộc password nên
+  `pg_env_from_url` đặt `PGPASSWORD` (`app/migration_runner.py:141-142`). Không phải regression
+  của G1.4 (G1.4 không đụng migration_runner). Phương án: (a) tạo user scratch không cần password
+  (trust auth) hoặc (b) đổi test để set PGPASSWORD độc lập — chờ duyệt.
+- `tests/test_g0_2_secret_hygiene.py::test_progress_is_archived_and_current_file_is_short`:
+  PROGRESS.md > 40 dòng đã tồn tại trước G1.4; được xử lý trong bước này (dồn G1.1–G1.3 sang
+  `PROGRESS_ARCHIVE.md`), không phải code change.
+
 ## [2026-12-25] G1.3 — Ma trận phân quyền + guard /api/platform (Bước 1.3)
 
 ### Thay đổi bảo mật (lý do, chờ duyệt theo luật #9)

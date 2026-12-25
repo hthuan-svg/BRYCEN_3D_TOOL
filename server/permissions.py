@@ -24,6 +24,8 @@ PROJECT_ROLES = ("project_manager", "annotator", "reviewer", "viewer")
 # Roles recognised by ENDPOINT_POLICY: global roles + project roles.
 PLATFORM_ROLES = frozenset(ACCOUNT_ROLES) | frozenset(PROJECT_ROLES)
 
+_ADMIN = frozenset({"admin"})
+
 _F = frozenset
 
 ROLE_PERMISSIONS: Dict[str, Dict[str, FrozenSet[str]]] = {
@@ -114,6 +116,13 @@ ENDPOINT_POLICY: Dict[Tuple[str, str], FrozenSet[str]] = {
     # (docs/DATABASE.md:495).
     ("GET", "/api/platform/projects"): PLATFORM_ROLES,
     ("GET", "/api/platform/projects/{project_id}"): PLATFORM_ROLES,
+    # Bước 1.4 — API admin: quản lý user và audit log, chỉ admin
+    # (docs/DATABASE.md:493 — "Quản lý user/role, lock/reset mật khẩu, audit log").
+    ("GET", "/api/platform/users"): _ADMIN,
+    ("POST", "/api/platform/users"): _ADMIN,
+    ("PATCH", "/api/platform/users/{user_id}"): _ADMIN,
+    ("POST", "/api/platform/users/{user_id}/reset-password"): _ADMIN,
+    ("GET", "/api/platform/audit-logs"): _ADMIN,
 }
 
 

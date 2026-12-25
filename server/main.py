@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from server.config import settings
-from server.routers import auth, platform
+from server.routers import admin, auth, platform
 
 
 @asynccontextmanager
@@ -63,6 +63,7 @@ async def request_validation_handler(request: Request, exc: RequestValidationErr
 # Include routers
 app.include_router(auth.router)
 app.include_router(platform.router)
+app.include_router(admin.router)
 
 
 @app.get("/health")

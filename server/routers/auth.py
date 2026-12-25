@@ -295,7 +295,15 @@ async def login(request: Request, response: Response):
             detail="Thiếu tên đăng nhập hoặc mật khẩu",
         )
 
-    user = authenticate_user(username, password)
+    try:
+        user = authenticate_user(username, password)
+    except AuthError as exc:
+        # User bị khoá: lỗi sạch thay vì 500 (authenticate_user raise AuthError,
+        # app/auth.py:262-263); nội dung khớp legacy app/server.py:1339.
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail="Người dùng không tồn tại hoặc đã bị khóa",
+        ) from exc
     if not user:
         log_audit(
             None, "login_failed", "user", None,
